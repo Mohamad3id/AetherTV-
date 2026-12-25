@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.net.Uri
 import com.example.data.local.MediaDao
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.MediaItemEntity
@@ -18,6 +19,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+const val DEFAULT_XTREAM_SERVER_URL = "http://r9r.link:2082"
+
+data class ServerAuthResult(
+    val server: ServerProfile,
+    val syncedCount: Int
+)
+
 class MediaRepository(
     private val dao: MediaDao,
     private val xtreamClient: XtreamApiClient = XtreamApiClient(),
@@ -34,7 +42,6 @@ class MediaRepository(
     val watchHistory: Flow<List<WatchHistoryEntity>> = dao.observeWatchHistory()
     val servers: Flow<List<ServerProfile>> = dao.observeServers()
 
-    fun observeMediaById(id: String): Flow<MediaItemEntity?> = dao.observeMediaById(id)
     fun observeEpisodes(seriesId: String): Flow<List<EpisodeEntity>> = dao.observeEpisodes(seriesId)
     fun observeCategories(type: MediaType?): Flow<List<String>> = dao.observeCategories(type)
 
@@ -45,269 +52,13 @@ class MediaRepository(
         sortBy: String
     ): Flow<List<MediaItemEntity>> = dao.searchCatalog(query.trim(), typeFilter, category, sortBy)
 
-    suspend fun ensureStarterShowcaseIfEmpty() = withContext(Dispatchers.IO) {
-        if (dao.countAllMedia() > 0) return@withContext
-        val now = System.currentTimeMillis()
-        val demoServerId = "sample_showcase"
-
-        // Clearly labeled public sample server using open-source Mux/Blender HLS test streams
-        // so playback, buffering profiles, screensaver & search work immediately out of the box.
-        dao.upsertServer(
-            ServerProfile(
-                id = demoServerId,
-                name = "AetherTV Sample Showcase",
-                type = ServerType.M3U,
-                baseUrl = "https://test-streams.mux.dev",
-                m3uUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                isActive = true,
-                status = "Demo",
-                activeConnections = 1,
-                maxConnections = 4,
-                totalMovies = 4,
-                totalSeries = 3,
-                totalLive = 3,
-                lastSyncedAt = now
-            )
-        )
-
-        val hlsMain = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-        val hlsSintel = "https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8"
-        val hlsAlt = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
-
-        val starterItems = listOf(
-            MediaItemEntity(
-                id = "demo_m1",
-                serverId = demoServerId,
-                streamId = "m1",
-                mediaType = MediaType.MOVIE,
-                title = "واحة الأفق",
-                originalTitle = "Dune Citadel (Sample HLS)",
-                synopsis = "بث تجريبي عام بدقة عالية لاستعراض مشغل AetherTV، شريط أحدث الإضافات، والترجمات المتعددة قبل ربط سيرفرك الخاص.",
-                localDrawableRes = "img_hero_showcase",
-                streamUrl = hlsMain,
-                category = "خيال علمي",
-                rating = 9.1f,
-                year = 2026,
-                durationMinutes = 138,
-                qualityBadge = "4K HDR",
-                audioLanguages = "ar,en",
-                subtitleLanguages = "ar,en,fr",
-                isSampleStream = true,
-                isNew = true,
-                addedAt = now
-            ),
-            MediaItemEntity(
-                id = "demo_m2",
-                serverId = demoServerId,
-                streamId = "m2",
-                mediaType = MediaType.MOVIE,
-                title = "السرعة القصوى: نفق النيون",
-                originalTitle = "Velocity Midnight (Sample HLS)",
-                synopsis = "مطاردة ليلية مشوقة لاختبار ثبات البث التكيفي وتدفق الإطارات السريعة في وضع الثبات الأقصى.",
-                localDrawableRes = "img_poster_action",
-                streamUrl = hlsSintel,
-                category = "أكشن",
-                rating = 8.6f,
-                year = 2026,
-                durationMinutes = 114,
-                qualityBadge = "4K Dolby",
-                audioLanguages = "en,ar",
-                subtitleLanguages = "ar,en",
-                isSampleStream = true,
-                isNew = true,
-                addedAt = now - 60_000L
-            ),
-            MediaItemEntity(
-                id = "demo_s1",
-                serverId = demoServerId,
-                streamId = "s1",
-                mediaType = MediaType.SERIES,
-                title = "المنارة الأخيرة",
-                originalTitle = "The Last Beacon (Sample HLS)",
-                synopsis = "مسلسل درامي غامض على الساحل الشمالي. يدعم التشغيل التلقائي للحلقة التالية واختيار مسارات الصوت والترجمة.",
-                localDrawableRes = "img_poster_drama",
-                streamUrl = hlsAlt,
-                category = "دراما",
-                rating = 8.9f,
-                year = 2026,
-                durationMinutes = 52,
-                qualityBadge = "FHD",
-                audioLanguages = "ar,en",
-                subtitleLanguages = "ar,en,es",
-                isSampleStream = true,
-                isNew = true,
-                addedAt = now - 120_000L
-            ),
-            MediaItemEntity(
-                id = "demo_l1",
-                serverId = demoServerId,
-                streamId = "l1",
-                mediaType = MediaType.LIVE,
-                title = "أثير الرياضية 4K",
-                originalTitle = "Aether Sports UHD (Sample)",
-                synopsis = "قناة بث مباشر تجريبية لاختبار سرعة التنقل وتقليل التقطيع في القنوات الرياضية.",
-                localDrawableRes = "img_poster_live",
-                streamUrl = hlsMain,
-                category = "رياضة مباشرة",
-                rating = 9.4f,
-                year = 2026,
-                qualityBadge = "LIVE 4K",
-                isSampleStream = true,
-                isNew = true,
-                epgNow = "بطولة النخبة - تغطية مباشرة",
-                epgNext = "استوديو التحليل الكروي",
-                addedAt = now - 180_000L
-            ),
-            MediaItemEntity(
-                id = "demo_m3",
-                serverId = demoServerId,
-                streamId = "m3",
-                mediaType = MediaType.MOVIE,
-                title = "صدى الرمال",
-                originalTitle = "Echoes of Sand (Sample)",
-                synopsis = "عرض سينمائي تجريبي عالي الدقة مع دعم كامل للتحكم عبر ريموت Google TV.",
-                localDrawableRes = "img_hero_showcase",
-                streamUrl = hlsSintel,
-                category = "مغامرة",
-                rating = 8.4f,
-                year = 2025,
-                durationMinutes = 126,
-                qualityBadge = "4K HDR",
-                isSampleStream = true,
-                isNew = true,
-                addedAt = now - 240_000L
-            ),
-            MediaItemEntity(
-                id = "demo_m4",
-                serverId = demoServerId,
-                streamId = "m4",
-                mediaType = MediaType.MOVIE,
-                title = "مطاردة الساحل",
-                originalTitle = "Coastal Pursuit (Sample)",
-                synopsis = "تجربة فيلم أكشن تفاعلية لاختبار جودة الصوت والصورة والترجمة المدمجة.",
-                localDrawableRes = "img_poster_action",
-                streamUrl = hlsAlt,
-                category = "أكشن",
-                rating = 8.2f,
-                year = 2025,
-                durationMinutes = 109,
-                qualityBadge = "FHD",
-                isSampleStream = true,
-                addedAt = now - 300_000L
-            ),
-            MediaItemEntity(
-                id = "demo_s2",
-                serverId = demoServerId,
-                streamId = "s2",
-                mediaType = MediaType.SERIES,
-                title = "ظلال المتوسط",
-                originalTitle = "Mediterranean Shadows (Sample)",
-                synopsis = "دراما بوليسية متعددة المواسم لاختبار قائمة الحلقات واستئناف المشاهدة.",
-                localDrawableRes = "img_poster_drama",
-                streamUrl = hlsMain,
-                category = "دراما",
-                rating = 8.7f,
-                year = 2026,
-                durationMinutes = 48,
-                qualityBadge = "4K",
-                isSampleStream = true,
-                isNew = true,
-                addedAt = now - 360_000L
-            ),
-            MediaItemEntity(
-                id = "demo_s3",
-                serverId = demoServerId,
-                streamId = "s3",
-                mediaType = MediaType.SERIES,
-                title = "بوابة المستقبل",
-                originalTitle = "Future Gate (Sample)",
-                synopsis = "سلسلة وثائقية علمية تستعرض أحدث تقنيات البث الفضائي والسينمائي.",
-                localDrawableRes = "img_hero_showcase",
-                streamUrl = hlsSintel,
-                category = "وثائقي",
-                rating = 9.0f,
-                year = 2026,
-                durationMinutes = 42,
-                qualityBadge = "HDR10",
-                isSampleStream = true,
-                addedAt = now - 420_000L
-            ),
-            MediaItemEntity(
-                id = "demo_l2",
-                serverId = demoServerId,
-                streamId = "l2",
-                mediaType = MediaType.LIVE,
-                title = "أثير سينما المباشرة",
-                originalTitle = "Aether Cinema Live (Sample)",
-                synopsis = "بث متواصل للأفلام الكلاسيكية والحديثة مع دليل برامج إلكتروني EPG.",
-                localDrawableRes = "img_poster_action",
-                streamUrl = hlsSintel,
-                category = "أفلام مباشرة",
-                rating = 8.8f,
-                year = 2026,
-                qualityBadge = "LIVE FHD",
-                isSampleStream = true,
-                epgNow = "سهرة السينما العالمية",
-                epgNext = "وثائقي خلف الكواليس",
-                addedAt = now - 480_000L
-            ),
-            MediaItemEntity(
-                id = "demo_l3",
-                serverId = demoServerId,
-                streamId = "l3",
-                mediaType = MediaType.LIVE,
-                title = "أثير الوثائقية HD",
-                originalTitle = "Aether Docs HD (Sample)",
-                synopsis = "قناة بث مباشر مخصصة للطبيعة والعلوم بجودة عالية وثبات كامل.",
-                localDrawableRes = "img_poster_live",
-                streamUrl = hlsAlt,
-                category = "وثائقيات مباشرة",
-                rating = 8.5f,
-                year = 2026,
-                qualityBadge = "LIVE HD",
-                isSampleStream = true,
-                epgNow = "أعماق المحيط الهادئ",
-                epgNext = "أسرار الفضاء السحيق",
-                addedAt = now - 540_000L
-            )
-        )
-
-        dao.insertMediaBatch(starterItems)
-
-        // Seed sample episodes for series demo_s1
-        val episodes = listOf(
-            EpisodeEntity(
-                id = "demo_s1_e1",
-                seriesId = "demo_s1",
-                seasonNumber = 1,
-                episodeNumber = 1,
-                title = "الوميض الأول",
-                overview = "انقطاع غامض لإشارة المنارة يفتح باب التحقيق في البلدة الساحلية.",
-                streamUrl = hlsMain,
-                durationMinutes = 52
-            ),
-            EpisodeEntity(
-                id = "demo_s1_e2",
-                seriesId = "demo_s1",
-                seasonNumber = 1,
-                episodeNumber = 2,
-                title = "ما وراء العاصفة",
-                overview = "ظهور رسائل مشفرة من البحر تغير مسار البحث بالكامل.",
-                streamUrl = hlsSintel,
-                durationMinutes = 49
-            ),
-            EpisodeEntity(
-                id = "demo_s1_e3",
-                seriesId = "demo_s1",
-                seasonNumber = 1,
-                episodeNumber = 3,
-                title = "سجل الحارس",
-                overview = "مذكرات قديمة تكشف حقيقة الأحداث التي جرت قبل ثلاثين عاماً.",
-                streamUrl = hlsAlt,
-                durationMinutes = 54
-            )
-        )
-        dao.insertEpisodes(episodes)
+    /**
+     * Purges any legacy promotional/sample showcase content so the app strictly displays
+     * data fetched from the user's connected server.
+     */
+    suspend fun purgeSampleShowcase() = withContext(Dispatchers.IO) {
+        dao.deleteByServer("sample_showcase")
+        dao.deleteServer("sample_showcase")
     }
 
     suspend fun toggleFavorite(item: MediaItemEntity) = withContext(Dispatchers.IO) {
@@ -347,18 +98,23 @@ class MediaRepository(
         username: String,
         password: String,
         adminApiUrl: String = ""
-    ): Result<Int> = withContext(Dispatchers.IO) {
-        _syncState.value = SyncState(isSyncing = true, progressMessage = "Authenticating with Xtream server...")
+    ): Result<ServerAuthResult> = withContext(Dispatchers.IO) {
+        val targetUrl = baseUrl.trim().ifBlank { DEFAULT_XTREAM_SERVER_URL }
+        _syncState.value = SyncState(isSyncing = true, progressMessage = "Authenticating with $targetUrl...")
         try {
-            val info = xtreamClient.authenticate(baseUrl, username, password)
-            val serverId = "xt_${UUID.nameUUIDFromBytes("$baseUrl|$username".toByteArray())}"
+            val info = xtreamClient.authenticate(targetUrl, username.trim(), password.trim())
+            val resolvedName = name.trim()
+                .ifBlank { info.serverName.trim() }
+                .ifBlank { extractHostLabel(targetUrl) }
+
+            val serverId = "xt_${UUID.nameUUIDFromBytes("$targetUrl|${username.trim()}".toByteArray())}"
 
             dao.deactivateAllServers()
             val server = ServerProfile(
                 id = serverId,
-                name = name.ifBlank { baseUrl },
+                name = resolvedName,
                 type = ServerType.XTREAM,
-                baseUrl = baseUrl.trim(),
+                baseUrl = targetUrl,
                 username = username.trim(),
                 password = password.trim(),
                 adminApiUrl = adminApiUrl.trim(),
@@ -373,9 +129,10 @@ class MediaRepository(
             dao.upsertServer(server)
 
             val total = syncXtreamServerInternal(server)
-            Result.success(total)
+            val refreshed = dao.getActiveServer() ?: server
+            Result.success(ServerAuthResult(refreshed, total))
         } catch (e: Exception) {
-            _syncState.value = SyncState(isSyncing = false, lastError = e.message ?: "Sync failed")
+            _syncState.value = SyncState(isSyncing = false, lastError = e.message ?: "Authentication failed")
             Result.failure(e)
         }
     }
@@ -384,17 +141,19 @@ class MediaRepository(
         name: String,
         m3uUrl: String,
         adminApiUrl: String = ""
-    ): Result<Int> = withContext(Dispatchers.IO) {
+    ): Result<ServerAuthResult> = withContext(Dispatchers.IO) {
+        val cleanUrl = m3uUrl.trim()
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Downloading and indexing M3U playlist...")
         try {
-            val serverId = "m3u_${UUID.nameUUIDFromBytes(m3uUrl.trim().toByteArray())}"
+            val resolvedName = name.trim().ifBlank { extractHostLabel(cleanUrl) }
+            val serverId = "m3u_${UUID.nameUUIDFromBytes(cleanUrl.toByteArray())}"
             dao.deactivateAllServers()
             val server = ServerProfile(
                 id = serverId,
-                name = name.ifBlank { "M3U Playlist" },
+                name = resolvedName,
                 type = ServerType.M3U,
-                baseUrl = m3uUrl.trim(),
-                m3uUrl = m3uUrl.trim(),
+                baseUrl = cleanUrl,
+                m3uUrl = cleanUrl,
                 adminApiUrl = adminApiUrl.trim(),
                 isActive = true,
                 status = "Active",
@@ -403,7 +162,8 @@ class MediaRepository(
             dao.upsertServer(server)
 
             val total = syncM3uServerInternal(server)
-            Result.success(total)
+            val refreshed = dao.getActiveServer() ?: server
+            Result.success(ServerAuthResult(refreshed, total))
         } catch (e: Exception) {
             _syncState.value = SyncState(isSyncing = false, lastError = e.message ?: "M3U sync failed")
             Result.failure(e)
@@ -411,9 +171,6 @@ class MediaRepository(
     }
 
     suspend fun syncServer(server: ServerProfile): Result<Int> = withContext(Dispatchers.IO) {
-        if (server.id == "sample_showcase") {
-            return@withContext Result.success(dao.countAllMedia())
-        }
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing ${server.name}...")
         try {
             val count = when (server.type) {
@@ -427,9 +184,10 @@ class MediaRepository(
         }
     }
 
-    suspend fun activateServer(serverId: String) = withContext(Dispatchers.IO) {
+    suspend fun activateServer(serverId: String): ServerProfile? = withContext(Dispatchers.IO) {
         dao.deactivateAllServers()
         dao.activateServer(serverId)
+        dao.getActiveServer()
     }
 
     suspend fun deleteServer(serverId: String) = withContext(Dispatchers.IO) {
@@ -439,7 +197,7 @@ class MediaRepository(
 
     suspend fun refreshSeriesEpisodes(seriesItem: MediaItemEntity) = withContext(Dispatchers.IO) {
         val server = dao.getActiveServer() ?: return@withContext
-        if (server.type != ServerType.XTREAM || seriesItem.isSampleStream) return@withContext
+        if (server.type != ServerType.XTREAM) return@withContext
         runCatching {
             val eps = xtreamClient.fetchSeriesEpisodes(
                 server.baseUrl,
@@ -476,7 +234,6 @@ class MediaRepository(
         val now = System.currentTimeMillis()
         var inserted = 0
 
-        // Live categories & streams
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Live TV channels...")
         val liveCats = runCatching {
             xtreamClient.fetchCategories(server.baseUrl, server.username, server.password, "get_live_categories")
@@ -512,7 +269,6 @@ class MediaRepository(
             _syncState.value = SyncState(isSyncing = true, progressMessage = "Cached $inserted items...", syncedCount = inserted)
         }
 
-        // VOD movies
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Movies...", syncedCount = inserted)
         val vodCats = runCatching {
             xtreamClient.fetchCategories(server.baseUrl, server.username, server.password, "get_vod_categories")
@@ -551,7 +307,6 @@ class MediaRepository(
             _syncState.value = SyncState(isSyncing = true, progressMessage = "Cached $inserted items...", syncedCount = inserted)
         }
 
-        // Series
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Series...", syncedCount = inserted)
         val seriesCats = runCatching {
             xtreamClient.fetchCategories(server.baseUrl, server.username, server.password, "get_series_categories")
@@ -620,5 +375,11 @@ class MediaRepository(
         )
         _syncState.value = SyncState(isSyncing = false, progressMessage = "Indexed $inserted streams", syncedCount = inserted)
         return inserted
+    }
+
+    private fun extractHostLabel(rawUrl: String): String {
+        val withScheme = if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) "http://$rawUrl" else rawUrl
+        val host = runCatching { Uri.parse(withScheme).host }.getOrNull().orEmpty()
+        return host.ifBlank { "My Server" }
     }
 }

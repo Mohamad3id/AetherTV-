@@ -15,7 +15,8 @@ data class XtreamAccountInfo(
     val activeConnections: Int,
     val maxConnections: Int,
     val timezone: String,
-    val allowedFormats: List<String>
+    val allowedFormats: List<String>,
+    val serverName: String = ""
 )
 
 data class XtreamCategory(
@@ -120,13 +121,23 @@ class XtreamApiClient(
             }
         }
 
+        val serverHostFallback = runCatching {
+            android.net.Uri.parse(normalizeBaseUrl(baseUrl)).host
+        }.getOrNull().orEmpty()
+        val parsedServerName = serverInfo?.optString("server_name", "")
+            ?.ifBlank { serverInfo.optString("name", "") }
+            ?.ifBlank { serverInfo.optString("url", "") }
+            ?.ifBlank { serverHostFallback }
+            ?: serverHostFallback
+
         return XtreamAccountInfo(
             status = userInfo.optString("status", "Active"),
             expiryDateEpochSec = expEpoch,
             activeConnections = userInfo.optString("active_cons", "0").toIntOrNull() ?: 0,
             maxConnections = userInfo.optString("max_connections", "1").toIntOrNull() ?: 1,
             timezone = serverInfo?.optString("timezone", "") ?: "",
-            allowedFormats = formats
+            allowedFormats = formats,
+            serverName = parsedServerName.ifBlank { "AetherTV" }
         )
     }
 

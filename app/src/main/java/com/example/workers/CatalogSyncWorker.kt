@@ -24,7 +24,7 @@ class CatalogSyncWorker(
         // 1. Check active server for new content
         val servers = app.container.mediaRepository.servers.first()
         val active = servers.firstOrNull { it.isActive }
-        if (active != null && active.id != "sample_showcase") {
+        if (active != null) {
             val result = app.container.mediaRepository.syncServer(active)
             result.onSuccess { count ->
                 if (prefs.notificationsEnabled && count > 0) {

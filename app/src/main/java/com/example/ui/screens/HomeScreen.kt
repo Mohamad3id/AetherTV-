@@ -80,6 +80,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
+    appBrandName: String,
     strings: AppStrings,
     latestAdditions: List<MediaItemEntity>,
     movies: List<MediaItemEntity>,
@@ -195,16 +196,16 @@ fun HomeScreen(
                         }
                         Column {
                             Text(
-                                text = "AetherTV",
+                                text = appBrandName,
                                 fontFamily = OutfitFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 19.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = if (heroItem?.isSampleStream == true) strings.sampleBadge else "PRO STREAMING",
+                                text = "4K STREAMING",
                                 fontSize = 10.sp,
-                                color = if (heroItem?.isSampleStream == true) CinemaGold else TextSecondary,
+                                color = TextSecondary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -435,55 +436,15 @@ fun HomeScreen(
         }
 
         // Latest Additions Ribbon (prominently requested on Home/TV screen!)
-        item(key = "latest_ribbon") {
-            LatestAdditionsRibbon(
-                title = strings.latestAdditionsRibbon,
-                items = latestAdditions,
-                newBadgeText = strings.newBadge,
-                onItemClick = onOpenDetails,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
-        }
-
-        // Connect private server callout strip if only sample items exist
-        if (latestAdditions.all { it.isSampleStream }) {
-            item(key = "connect_server_hint") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianCard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .border(1.dp, CinemaGold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .clickable { onNavigateServers() }
-                        .testTag("connect_server_banner")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (strings.isArabic) "تصفح تجريبي جاهز • اربط سيرفرك الخاص الآن" else "Sample Showcase Active • Connect Your Server",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = CinemaGold
-                            )
-                            Text(
-                                text = if (strings.isArabic) "يدعم Xtream Codes وروابط M3U الضخمة مع مزامنة فائقة السرعة" else "Connect Xtream Codes or large M3U playlists for instant catalog sync",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (strings.isArabic) "ربط" else "Add",
-                            color = CinemaCrimson,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
+        if (latestAdditions.isNotEmpty()) {
+            item(key = "latest_ribbon") {
+                LatestAdditionsRibbon(
+                    title = strings.latestAdditionsRibbon,
+                    items = latestAdditions,
+                    newBadgeText = strings.newBadge,
+                    onItemClick = onOpenDetails,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
             }
         }
 

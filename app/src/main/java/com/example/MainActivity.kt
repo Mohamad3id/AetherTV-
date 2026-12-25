@@ -50,6 +50,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.screens.AccountServersScreen
 import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.MediaDetailSheet
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.ScreensaverScreen
@@ -104,6 +105,8 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
     val categories by vm.availableCategories.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
     val feedback by vm.feedbackMessage.collectAsStateWithLifecycle()
+    val showLoginOverride by vm.showLoginOverride.collectAsStateWithLifecycle()
+    val isReady by vm.isReady.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -114,6 +117,40 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
     }
 
     AetherTvTheme(isRtl = prefs.language == "ar") {
+        // Wait briefly for legacy sample purge before deciding login vs home
+        if (!isReady) {
+            Box(modifier = Modifier.fillMaxSize().background(ObsidianBg))
+            return@AetherTvTheme
+        }
+
+        // Dedicated Login Screen when no server is connected or user switches accounts
+        val hasConnectedServer = servers.isNotEmpty()
+        if (!hasConnectedServer || showLoginOverride) {
+            if (hasConnectedServer && showLoginOverride) {
+                BackHandler { vm.dismissLoginScreen() }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ObsidianBg)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            ) {
+                LoginScreen(
+                    appBrandName = prefs.appBrandName,
+                    strings = strings,
+                    syncState = syncState,
+                    onLanguageChange = { vm.updateLanguage(it) },
+                    onLoginXtream = { name, url, user, pass ->
+                        vm.addXtreamServer(name, url, user, pass, prefs.renderPanelUrl)
+                    },
+                    onLoginM3u = { name, m3uUrl ->
+                        vm.addM3uServer(name, m3uUrl, prefs.renderPanelUrl)
+                    }
+                )
+            }
+            return@AetherTvTheme
+        }
+
         // Fullscreen Player Mode
         val playback = activePlayback
         if (playback != null) {
@@ -239,6 +276,7 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         when (destination) {
                             AppDestination.HOME -> HomeScreen(
+                                appBrandName = prefs.appBrandName,
                                 strings = strings,
                                 latestAdditions = latest,
                                 movies = movies,
@@ -305,7 +343,8 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                                 onSyncServer = { vm.syncServer(it) },
                                 onActivateServer = { vm.activateServer(it) },
                                 onDeleteServer = { vm.deleteServer(it) },
-                                onOpenUrl = { vm.openUrl(context, it) }
+                                onOpenUrl = { vm.openUrl(context, it) },
+                                onOpenLoginScreen = { vm.openLoginScreen() }
                             )
 
                             AppDestination.SETTINGS -> SettingsUpdatesScreen(

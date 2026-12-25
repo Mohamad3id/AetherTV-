@@ -37,6 +37,7 @@ class PreferencesRepository(private val context: Context) {
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val RENDER_PANEL_URL = stringPreferencesKey("render_panel_url")
         val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        val APP_BRAND_NAME = stringPreferencesKey("app_brand_name")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -58,7 +59,8 @@ class PreferencesRepository(private val context: Context) {
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             autoDownloadMetadata = prefs[Keys.AUTO_DOWNLOAD_METADATA] ?: true,
             updateChannel = prefs[Keys.UPDATE_CHANNEL] ?: "stable",
-            renderPanelUrl = prefs[Keys.RENDER_PANEL_URL] ?: ""
+            renderPanelUrl = prefs[Keys.RENDER_PANEL_URL] ?: "",
+            appBrandName = prefs[Keys.APP_BRAND_NAME] ?: "AetherTV"
         )
     }
 
@@ -82,7 +84,8 @@ class PreferencesRepository(private val context: Context) {
                 autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
                 autoDownloadMetadata = prefs[Keys.AUTO_DOWNLOAD_METADATA] ?: true,
                 updateChannel = prefs[Keys.UPDATE_CHANNEL] ?: "stable",
-                renderPanelUrl = prefs[Keys.RENDER_PANEL_URL] ?: ""
+                renderPanelUrl = prefs[Keys.RENDER_PANEL_URL] ?: "",
+                appBrandName = prefs[Keys.APP_BRAND_NAME] ?: "AetherTV"
             )
             val updated = transform(current)
             prefs[Keys.LANGUAGE] = updated.language
@@ -101,6 +104,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.AUTO_DOWNLOAD_METADATA] = updated.autoDownloadMetadata
             prefs[Keys.UPDATE_CHANNEL] = updated.updateChannel
             prefs[Keys.RENDER_PANEL_URL] = updated.renderPanelUrl
+            prefs[Keys.APP_BRAND_NAME] = updated.appBrandName
         }
     }
 

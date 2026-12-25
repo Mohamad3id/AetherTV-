@@ -79,6 +79,7 @@ fun AccountServersScreen(
     onActivateServer: (String) -> Unit,
     onDeleteServer: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenLoginScreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showXtreamDialog by remember { mutableStateOf(false) }
@@ -141,6 +142,18 @@ fun AccountServersScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (strings.isArabic) "قائمة M3U" else "M3U Playlist")
                 }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenLoginScreen,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CinemaGold.copy(alpha = 0.45f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = CinemaGold),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("switch_account_login_button")
+            ) {
+                Text(if (strings.isArabic) "فتح شاشة تسجيل الدخول / تبديل الحساب" else "Open Login Screen / Switch Account")
             }
         }
 
@@ -341,11 +354,9 @@ private fun ServerCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(strings.syncNow)
                 }
-                if (server.id != "sample_showcase") {
-                    Spacer(modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = TextSecondary)
-                    }
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = TextSecondary)
                 }
             }
         }
@@ -368,7 +379,7 @@ private fun AddXtreamDialog(
     onSubmit: (String, String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf(com.example.data.repository.DEFAULT_XTREAM_SERVER_URL) }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var adminUrl by remember { mutableStateOf(defaultAdminUrl) }

@@ -160,10 +160,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
+    private val _showLoginOverride = MutableStateFlow(false)
+    val showLoginOverride: StateFlow<Boolean> = _showLoginOverride.asStateFlow()
+
+    val isReady = MutableStateFlow(false)
+
     init {
         viewModelScope.launch {
-            repo.ensureStarterShowcaseIfEmpty()
+            repo.purgeSampleShowcase()
+            isReady.value = true
         }
+    }
+
+    fun openLoginScreen() {
+        _showLoginOverride.value = true
+    }
+
+    fun dismissLoginScreen() {
+        _showLoginOverride.value = false
     }
 
     fun navigateTo(destination: AppDestination) {
@@ -281,18 +295,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _feedbackMessage.value = null
     }
 
-    // Servers
+    // Servers & Login
     fun addXtreamServer(name: String, baseUrl: String, user: String, pass: String, adminUrl: String) {
         viewModelScope.launch {
             val res = repo.addAndSyncXtreamServer(name, baseUrl, user, pass, adminUrl)
-            res.onSuccess { count ->
-                _feedbackMessage.value = if (preferences.value.language == "ar") {
-                    "تم ربط السيرفر ومزامنة $count عنصر بنجاح"
-                } else {
-                    "Server connected! Synced $count items."
+            res.onSuccess { auth ->
+                _showLoginOverride.value = false
+                _currentDestination.value = AppDestination.HOME
+                prefsRepo.updatePreferences {
+                    it.copy(
+                        appBrandName = auth.server.name.ifBlank { it.appBrandName },
+                        renderPanelUrl = adminUrl.trim().ifBlank { it.renderPanelUrl }
+                    )
                 }
-                if (adminUrl.isNotBlank()) {
-                    prefsRepo.updatePreferences { it.copy(renderPanelUrl = adminUrl.trim()) }
+                _feedbackMessage.value = if (preferences.value.language == "ar") {
+                    "تم الاتصال بـ ${auth.server.name} ومزامنة ${auth.syncedCount} عنصر"
+                } else {
+                    "Connected to ${auth.server.name}! Synced ${auth.syncedCount} items."
                 }
             }.onFailure { err ->
                 _feedbackMessage.value = err.message ?: "Failed to connect"
@@ -303,14 +322,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addM3uServer(name: String, m3uUrl: String, adminUrl: String) {
         viewModelScope.launch {
             val res = repo.addAndSyncM3uServer(name, m3uUrl, adminUrl)
-            res.onSuccess { count ->
-                _feedbackMessage.value = if (preferences.value.language == "ar") {
-                    "تم استيراد $count رابط بنجاح"
-                } else {
-                    "Imported $count streams successfully."
+            res.onSuccess { auth ->
+                _showLoginOverride.value = false
+                _currentDestination.value = AppDestination.HOME
+                prefsRepo.updatePreferences {
+                    it.copy(
+                        appBrandName = auth.server.name.ifBlank { it.appBrandName },
+                        renderPanelUrl = adminUrl.trim().ifBlank { it.renderPanelUrl }
+                    )
                 }
-                if (adminUrl.isNotBlank()) {
-                    prefsRepo.updatePreferences { it.copy(renderPanelUrl = adminUrl.trim()) }
+                _feedbackMessage.value = if (preferences.value.language == "ar") {
+                    "تم استيراد ${auth.syncedCount} رابط من ${auth.server.name}"
+                } else {
+                    "Imported ${auth.syncedCount} streams from ${auth.server.name}."
                 }
             }.onFailure { err ->
                 _feedbackMessage.value = err.message ?: "M3U import failed"
@@ -334,7 +358,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun activateServer(serverId: String) {
-        viewModelScope.launch { repo.activateServer(serverId) }
+        viewModelScope.launch {
+            val active = repo.activateServer(serverId)
+            if (active != null && active.name.isNotBlank()) {
+                prefsRepo.updatePreferences { it.copy(appBrandName = active.name) }
+            }
+        }
     }
 
     fun deleteServer(serverId: String) {
@@ -407,8 +436,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun shareStream(context: Context, item: MediaItemEntity) {
+        val brand = preferences.value.appBrandName.ifBlank { "AetherTV" }
         val text = buildString {
-            append("AetherTV — ${item.title}")
+            append("$brand — ${item.title}")
             if (item.streamUrl.isNotBlank()) {
                 append("\n${item.streamUrl}")
             }

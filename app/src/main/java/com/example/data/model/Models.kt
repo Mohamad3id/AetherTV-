@@ -164,7 +164,8 @@ data class AppPreferences(
     val autoCheckUpdates: Boolean = true,
     val autoDownloadMetadata: Boolean = true,
     val updateChannel: String = "stable",
-    val renderPanelUrl: String = ""
+    val renderPanelUrl: String = "",
+    val appBrandName: String = "AetherTV"
 )
 
 data class SyncState(
