@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: aethertv-admin-panel
+    runtime: node
+    plan: free
+    rootDir: render-admin-panel
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: NODE_ENV
+        value: production
+    disk:
+      name: aethertv-data
+      mountPath: /opt/render/project/src/render-admin-panel/data
+      sizeGB: 1

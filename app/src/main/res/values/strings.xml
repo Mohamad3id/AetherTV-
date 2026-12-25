@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">AetherTV</string>
+    <string name="screensaver_label">AetherTV Ambient Showcase</string>
+    <string name="notif_channel_content">New Content Alerts</string>
+    <string name="notif_channel_content_desc">Notifications for new movies, series, and live channels added to your servers</string>
+    <string name="notif_channel_updates">System Updates</string>
+    <string name="notif_channel_updates_desc">Notifications about new AetherTV versions and maintenance</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_favorite">Favorite</string>
+    <string name="cd_share">Share or Cast</string>
+    <string name="cd_screensaver">Launch Screensaver</string>
+    <string name="cd_back">Navigate back</string>
+</resources>

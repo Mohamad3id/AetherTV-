@@ -1,0 +1,433 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.AetherTvApp
+import com.example.data.model.AppPreferences
+import com.example.data.model.AppUpdateRelease
+import com.example.data.model.BufferProfile
+import com.example.data.model.EpisodeEntity
+import com.example.data.model.MediaItemEntity
+import com.example.data.model.MediaType
+import com.example.data.model.ServerProfile
+import com.example.data.model.SyncState
+import com.example.data.model.UpdateState
+import com.example.data.model.UserProfile
+import com.example.data.model.WatchHistoryEntity
+import com.example.ui.localization.AppStrings
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class AppDestination {
+    HOME,
+    MOVIES,
+    SERIES,
+    LIVE,
+    SEARCH,
+    SERVERS,
+    SETTINGS
+}
+
+data class ActivePlayback(
+    val item: MediaItemEntity,
+    val overrideStreamUrl: String? = null,
+    val season: Int = 1,
+    val episode: Int = 1,
+    val episodeTitle: String = "",
+    val startPositionMs: Long = 0L,
+    val nextEpisode: EpisodeEntity? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as AetherTvApp
+    private val repo = app.container.mediaRepository
+    private val prefsRepo = app.container.preferencesRepository
+    private val updateService = app.container.updateService
+
+    val profiles: List<UserProfile> = listOf(
+        UserProfile("main", "الرئيسية 4K", "Main 4K", isKids = false, accentColorHex = 0xFFE63946),
+        UserProfile("family", "العائلة", "Family", isKids = false, accentColorHex = 0xFF38BDF8),
+        UserProfile("kids", "الأطفال", "Kids", isKids = true, accentColorHex = 0xFF10B981)
+    )
+
+    val preferences: StateFlow<AppPreferences> = prefsRepo.preferencesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = AppPreferences()
+    )
+
+    val strings: StateFlow<AppStrings> = preferences
+        .combine(MutableStateFlow(Unit)) { prefs, _ -> AppStrings(isArabic = prefs.language == "ar") }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppStrings(isArabic = true))
+
+    val latestAdditions: StateFlow<List<MediaItemEntity>> = repo.latestAdditions.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val movies: StateFlow<List<MediaItemEntity>> = repo.movies.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val series: StateFlow<List<MediaItemEntity>> = repo.series.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val liveChannels: StateFlow<List<MediaItemEntity>> = repo.liveChannels.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val favorites: StateFlow<List<MediaItemEntity>> = repo.favorites.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val watchHistory: StateFlow<List<WatchHistoryEntity>> = repo.watchHistory.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val servers: StateFlow<List<ServerProfile>> = repo.servers.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val syncState: StateFlow<SyncState> = repo.syncState
+
+    // Navigation & overlays
+    private val _currentDestination = MutableStateFlow(AppDestination.HOME)
+    val currentDestination: StateFlow<AppDestination> = _currentDestination.asStateFlow()
+
+    private val _selectedDetailItem = MutableStateFlow<MediaItemEntity?>(null)
+    val selectedDetailItem: StateFlow<MediaItemEntity?> = _selectedDetailItem.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedEpisodes: StateFlow<List<EpisodeEntity>> = _selectedDetailItem
+        .flatMapLatest { item ->
+            if (item != null && item.mediaType == MediaType.SERIES) {
+                repo.observeEpisodes(item.id)
+            } else {
+                MutableStateFlow(emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activePlayback = MutableStateFlow<ActivePlayback?>(null)
+    val activePlayback: StateFlow<ActivePlayback?> = _activePlayback.asStateFlow()
+
+    private val _isScreensaverActive = MutableStateFlow(false)
+    val isScreensaverActive: StateFlow<Boolean> = _isScreensaverActive.asStateFlow()
+
+    // Search & filter state
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow("ALL")
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    private val _sortBy = MutableStateFlow("LATEST")
+    val sortBy: StateFlow<String> = _sortBy.asStateFlow()
+
+    private val _searchTypeFilter = MutableStateFlow<MediaType?>(null)
+    val searchTypeFilter: StateFlow<MediaType?> = _searchTypeFilter.asStateFlow()
+
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    val catalogResults: StateFlow<List<MediaItemEntity>> = combine(
+        _searchQuery.debounce(180),
+        _searchTypeFilter,
+        _selectedCategory,
+        _sortBy
+    ) { q, type, cat, sort ->
+        SearchParams(q, type, cat, sort)
+    }.flatMapLatest { params ->
+        repo.searchCatalog(params.query, params.type, params.category, params.sort)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val availableCategories: StateFlow<List<String>> = _searchTypeFilter
+        .flatMapLatest { repo.observeCategories(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Update Center state
+    private val _updateState = MutableStateFlow(
+        UpdateState(releaseHistory = updateService.baselineHistory())
+    )
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    // Transient banner/toast message
+    private val _feedbackMessage = MutableStateFlow<String?>(null)
+    val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repo.ensureStarterShowcaseIfEmpty()
+        }
+    }
+
+    fun navigateTo(destination: AppDestination) {
+        _currentDestination.value = destination
+        _selectedCategory.value = "ALL"
+        _searchTypeFilter.value = when (destination) {
+            AppDestination.MOVIES -> MediaType.MOVIE
+            AppDestination.SERIES -> MediaType.SERIES
+            AppDestination.LIVE -> MediaType.LIVE
+            else -> null
+        }
+    }
+
+    fun updateSearchQuery(q: String) {
+        _searchQuery.value = q
+    }
+
+    fun selectCategory(cat: String) {
+        _selectedCategory.value = cat
+    }
+
+    fun selectSort(sort: String) {
+        _sortBy.value = sort
+    }
+
+    fun setSearchTypeFilter(type: MediaType?) {
+        _searchTypeFilter.value = type
+        _selectedCategory.value = "ALL"
+    }
+
+    fun openDetails(item: MediaItemEntity) {
+        _selectedDetailItem.value = item
+        if (item.mediaType == MediaType.SERIES) {
+            viewModelScope.launch { repo.refreshSeriesEpisodes(item) }
+        }
+    }
+
+    fun closeDetails() {
+        _selectedDetailItem.value = null
+    }
+
+    fun playMedia(
+        item: MediaItemEntity,
+        startPositionMs: Long = 0L,
+        episode: EpisodeEntity? = null,
+        nextEpisode: EpisodeEntity? = null
+    ) {
+        _isScreensaverActive.value = false
+        _selectedDetailItem.value = null
+        val streamUrl = episode?.streamUrl ?: item.streamUrl
+        if (streamUrl.isBlank() && item.mediaType == MediaType.SERIES) {
+            openDetails(item)
+            return
+        }
+        _activePlayback.value = ActivePlayback(
+            item = item,
+            overrideStreamUrl = episode?.streamUrl,
+            season = episode?.seasonNumber ?: 1,
+            episode = episode?.episodeNumber ?: 1,
+            episodeTitle = episode?.title.orEmpty(),
+            startPositionMs = startPositionMs,
+            nextEpisode = nextEpisode
+        )
+    }
+
+    fun resumeHistory(entry: WatchHistoryEntity) {
+        viewModelScope.launch {
+            val allItems = latestAdditions.value + movies.value + series.value
+            val match = allItems.firstOrNull { it.id == entry.mediaId } ?: MediaItemEntity(
+                id = entry.mediaId,
+                serverId = "history",
+                streamId = entry.mediaId,
+                mediaType = entry.mediaType,
+                title = entry.title,
+                posterUrl = entry.posterUrl,
+                localDrawableRes = entry.localDrawableRes,
+                streamUrl = entry.streamUrl
+            )
+            playMedia(match, startPositionMs = entry.positionMs)
+        }
+    }
+
+    fun closePlayer() {
+        _activePlayback.value = null
+    }
+
+    fun saveProgress(positionMs: Long, durationMs: Long) {
+        val active = _activePlayback.value ?: return
+        viewModelScope.launch {
+            repo.saveWatchProgress(
+                item = active.item,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                season = active.season,
+                episode = active.episode,
+                episodeTitle = active.episodeTitle
+            )
+        }
+    }
+
+    fun toggleFavorite(item: MediaItemEntity) {
+        viewModelScope.launch {
+            repo.toggleFavorite(item)
+            if (_selectedDetailItem.value?.id == item.id) {
+                _selectedDetailItem.value = item.copy(isFavorite = !item.isFavorite)
+            }
+        }
+    }
+
+    fun setScreensaverActive(active: Boolean) {
+        _isScreensaverActive.value = active
+    }
+
+    fun clearFeedback() {
+        _feedbackMessage.value = null
+    }
+
+    // Servers
+    fun addXtreamServer(name: String, baseUrl: String, user: String, pass: String, adminUrl: String) {
+        viewModelScope.launch {
+            val res = repo.addAndSyncXtreamServer(name, baseUrl, user, pass, adminUrl)
+            res.onSuccess { count ->
+                _feedbackMessage.value = if (preferences.value.language == "ar") {
+                    "تم ربط السيرفر ومزامنة $count عنصر بنجاح"
+                } else {
+                    "Server connected! Synced $count items."
+                }
+                if (adminUrl.isNotBlank()) {
+                    prefsRepo.updatePreferences { it.copy(renderPanelUrl = adminUrl.trim()) }
+                }
+            }.onFailure { err ->
+                _feedbackMessage.value = err.message ?: "Failed to connect"
+            }
+        }
+    }
+
+    fun addM3uServer(name: String, m3uUrl: String, adminUrl: String) {
+        viewModelScope.launch {
+            val res = repo.addAndSyncM3uServer(name, m3uUrl, adminUrl)
+            res.onSuccess { count ->
+                _feedbackMessage.value = if (preferences.value.language == "ar") {
+                    "تم استيراد $count رابط بنجاح"
+                } else {
+                    "Imported $count streams successfully."
+                }
+                if (adminUrl.isNotBlank()) {
+                    prefsRepo.updatePreferences { it.copy(renderPanelUrl = adminUrl.trim()) }
+                }
+            }.onFailure { err ->
+                _feedbackMessage.value = err.message ?: "M3U import failed"
+            }
+        }
+    }
+
+    fun syncServer(server: ServerProfile) {
+        viewModelScope.launch {
+            val res = repo.syncServer(server)
+            res.onSuccess { count ->
+                _feedbackMessage.value = if (preferences.value.language == "ar") {
+                    "اكتملت المزامنة ($count عنصر)"
+                } else {
+                    "Sync complete ($count items)"
+                }
+            }.onFailure { err ->
+                _feedbackMessage.value = err.message
+            }
+        }
+    }
+
+    fun activateServer(serverId: String) {
+        viewModelScope.launch { repo.activateServer(serverId) }
+    }
+
+    fun deleteServer(serverId: String) {
+        viewModelScope.launch { repo.deleteServer(serverId) }
+    }
+
+    // Preferences
+    fun updateLanguage(lang: String) {
+        viewModelScope.launch { prefsRepo.updatePreferences { it.copy(language = lang) } }
+    }
+
+    fun selectProfile(profileId: String) {
+        viewModelScope.launch { prefsRepo.updatePreferences { it.copy(activeProfileId = profileId) } }
+    }
+
+    fun setBufferProfile(profile: BufferProfile) {
+        viewModelScope.launch { prefsRepo.updatePreferences { it.copy(bufferProfile = profile) } }
+    }
+
+    fun updatePrefs(transform: (AppPreferences) -> AppPreferences) {
+        viewModelScope.launch { prefsRepo.updatePreferences(transform) }
+    }
+
+    // Updates & Rollback
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            _updateState.value = _updateState.value.copy(isChecking = true)
+            val result = updateService.checkForUpdates(
+                renderPanelUrl = preferences.value.renderPanelUrl,
+                channel = preferences.value.updateChannel
+            )
+            prefsRepo.setLastUpdateCheck(System.currentTimeMillis())
+            _updateState.value = result
+        }
+    }
+
+    fun openReleaseLink(context: Context, release: AppUpdateRelease) {
+        val url = release.downloadUrl.trim()
+        if (url.isBlank()) {
+            _feedbackMessage.value = if (preferences.value.language == "ar") {
+                "لا يوجد رابط تنزيل مباشر مهيأ لهذا الإصدار بعد"
+            } else {
+                "No direct download link configured for this release yet"
+            }
+            return
+        }
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            _feedbackMessage.value = it.message
+        }
+    }
+
+    fun openUrl(context: Context, rawUrl: String) {
+        val url = rawUrl.trim().let {
+            if (it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://")) "https://$it" else it
+        }
+        if (url.isBlank()) return
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            _feedbackMessage.value = it.message
+        }
+    }
+
+    fun shareStream(context: Context, item: MediaItemEntity) {
+        val text = buildString {
+            append("AetherTV — ${item.title}")
+            if (item.streamUrl.isNotBlank()) {
+                append("\n${item.streamUrl}")
+            }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, item.title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, strings.value.shareCast)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    private data class SearchParams(
+        val query: String,
+        val type: MediaType?,
+        val category: String,
+        val sort: String
+    )
+}

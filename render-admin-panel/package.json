@@ -1,0 +1,16 @@
+{
+  "name": "aethertv-render-admin-panel",
+  "version": "1.0.0",
+  "description": "AetherTV Admin, Reseller, Subscriber & App Update Manifest Panel for Render",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

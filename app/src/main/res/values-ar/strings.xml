@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">AetherTV</string>
+    <string name="screensaver_label">شاشة توقف أثير تي في</string>
+    <string name="notif_channel_content">تنبيهات المحتوى الجديد</string>
+    <string name="notif_channel_content_desc">إشعارات فورية للأفلام والمسلسلات والقنوات المضافة حديثاً</string>
+    <string name="notif_channel_updates">تحديثات النظام</string>
+    <string name="notif_channel_updates_desc">إشعارات الإصدارات الجديدة وتحسينات الأداء</string>
+    <string name="cd_play">تشغيل</string>
+    <string name="cd_pause">إيقاف مؤقت</string>
+    <string name="cd_search">بحث</string>
+    <string name="cd_favorite">المفضلة</string>
+    <string name="cd_share">مشاركة أو بث للشاشة</string>
+    <string name="cd_screensaver">تشغيل شاشة التوقف</string>
+    <string name="cd_back">رجوع</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "AetherTV",
+  "description": "Cinematic IPTV & OTT streaming hub for Google TV and Android supporting Xtream Codes, M3U playlists, multi-language subtitles, ambient screensaver, and server management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

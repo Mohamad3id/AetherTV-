@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherTV — لوحة تحكم الموزعين والمشتركين</title>
+  <style>
+    :root {
+      --bg: #07080c; --surface: #11131a; --card: #181b25; --border: #2a2f3f;
+      --crimson: #e63946; --gold: #f4c430; --emerald: #10b981; --text: #f5f7fa; --muted: #9aa3b5;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 18px 28px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; }
+    .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--crimson); }
+    main { max-width: 1180px; margin: 24px auto; padding: 0 20px 60px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .stat h3 { margin: 0; color: var(--muted); font-size: 13px; }
+    .stat .val { font-size: 28px; font-weight: 800; margin-top: 6px; color: var(--gold); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    button { cursor: pointer; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 10px 16px; font-weight: 600; }
+    button.active, button.primary { background: var(--crimson); border-color: var(--crimson); color: #fff; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-bottom: 20px; }
+    form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    input, select { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: 10px; min-width: 160px; flex: 1; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: right; padding: 10px; border-bottom: 1px solid var(--border); font-size: 14px; }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; background: #10b98133; color: var(--emerald); }
+    .badge.off { background: #e6394633; color: var(--crimson); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="dot"></span> AetherTV Admin & Reseller Hub</div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <input id="apiKeyInput" type="password" placeholder="ADMIN_API_KEY (اختياري)" style="min-width:200px;" />
+      <button class="primary" onclick="refreshAll()">تحديث البيانات</button>
+    </div>
+  </header>
+  <main>
+    <div class="grid" id="statsGrid"></div>
+    <div class="tabs">
+      <button class="active" onclick="showTab('subscribers', this)">المشتركون</button>
+      <button onclick="showTab('resellers', this)">الموزعون</button>
+      <button onclick="showTab('servers', this)">السيرفرات</button>
+      <button onclick="showTab('releases', this)">التحديثات والرجوع (APK)</button>
+    </div>
+
+    <section class="panel" id="tab-subscribers">
+      <h3>إضافة مشترك جديد</h3>
+      <form onsubmit="addSub(event)">
+        <input id="subUser" placeholder="اسم المستخدم" required />
+        <input id="subServer" placeholder="اسم السيرفر" />
+        <input id="subReseller" placeholder="الموزع" />
+        <input id="subDays" type="number" value="30" placeholder="الأيام" />
+        <input id="subCons" type="number" value="1" placeholder="الاتصالات" />
+        <button class="primary" type="submit">إضافة</button>
+      </form>
+      <table><thead><tr><th>المستخدم</th><th>السيرفر</th><th>الموزع</th><th>الانتهاء</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="subsBody"></tbody></table>
+    </section>
+
+    <section class="panel" id="tab-resellers" style="display:none;">
+      <h3>إضافة موزع جديد</h3>
+      <form onsubmit="addReseller(event)">
+        <input id="resName" placeholder="اسم الموزع" required />
+        <input id="resEmail" placeholder="البريد الإلكتروني" />
+        <input id="resCredits" type="number" value="50" placeholder="الرصيد (Credits)" />
+        <button class="primary" type="submit">إضافة</button>
+      </form>
+      <table><thead><tr><th>الاسم</th><th>البريد</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="resBody"></tbody></table>
+    </section>
+
+    <section class="panel" id="tab-servers" style="display:none;">
+      <h3>إضافة سيرفر بث</h3>
+      <form onsubmit="addServer(event)">
+        <input id="srvName" placeholder="اسم السيرفر" required />
+        <select id="srvType"><option value="XTREAM">XTREAM</option><option value="M3U">M3U</option></select>
+        <input id="srvHost" placeholder="http://host:port" required />
+        <button class="primary" type="submit">إضافة</button>
+      </form>
+      <table><thead><tr><th>الاسم</th><th>النوع</th><th>الرابط</th><th>إجراء</th></tr></thead><tbody id="srvBody"></tbody></table>
+    </section>
+
+    <section class="panel" id="tab-releases" style="display:none;">
+      <h3>نشر إصدار APK جديد (تحديث أو رجوع Rollback)</h3>
+      <form onsubmit="addRelease(event)">
+        <input id="relName" placeholder="1.1.0" required />
+        <input id="relCode" type="number" placeholder="2" required />
+        <select id="relChannel"><option value="stable">stable</option><option value="beta">beta</option></select>
+        <input id="relUrl" placeholder="رابط GitHub Release APK" required />
+        <input id="relNotesAr" placeholder="ملاحظات الإصدار بالعربية" />
+        <button class="primary" type="submit">نشر في المانيفست</button>
+      </form>
+      <p style="color:var(--muted); font-size:13px;">رابط الفحص التلقائي للتطبيق: <code>/api/updates/manifest</code></p>
+      <table><thead><tr><th>الإصدار</th><th>الكود</th><th>القناة</th><th>التاريخ</th><th>الرابط</th></tr></thead><tbody id="relBody"></tbody></table>
+    </section>
+  </main>
+
+  <script>
+    const headers = () => {
+      const k = document.getElementById('apiKeyInput').value.trim();
+      return { 'Content-Type': 'application/json', ...(k ? { 'x-api-key': k } : {}) };
+    };
+    function showTab(name, btn) {
+      document.querySelectorAll('section.panel').forEach(s => s.style.display = 'none');
+      document.getElementById('tab-' + name).style.display = 'block';
+      document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    async function refreshAll() {
+      const stats = await (await fetch('/api/stats', { headers: headers() })).json();
+      if (stats.error) return alert(stats.error);
+      document.getElementById('statsGrid').innerHTML = `
+        <div class="stat"><h3>المشتركون النشطون</h3><div class="val">${stats.activeSubscribers}/${stats.subscribersCount}</div></div>
+        <div class="stat"><h3>الموزعون</h3><div class="val">${stats.resellersCount}</div></div>
+        <div class="stat"><h3>السيرفرات</h3><div class="val">${stats.serversCount}</div></div>
+        <div class="stat"><h3>إصدارات التطبيق</h3><div class="val">${stats.releasesCount}</div></div>`;
+      const subs = await (await fetch('/api/subscribers', { headers: headers() })).json();
+      document.getElementById('subsBody').innerHTML = subs.map(s => `
+        <tr><td>${s.username}</td><td>${s.serverName}</td><td>${s.resellerName}</td><td>${s.expiryDate}</td>
+        <td><span class="badge ${s.status === 'active' ? '' : 'off'}">${s.status}</span></td>
+        <td><button onclick="toggleSub('${s.id}')">تبديل</button> <button onclick="delItem('subscribers','${s.id}')">حذف</button></td></tr>`).join('');
+      const resellers = await (await fetch('/api/resellers', { headers: headers() })).json();
+      document.getElementById('resBody').innerHTML = resellers.map(r => `
+        <tr><td>${r.name}</td><td>${r.email}</td><td>${r.credits}</td><td><button onclick="delItem('resellers','${r.id}')">حذف</button></td></tr>`).join('');
+      const servers = await (await fetch('/api/servers', { headers: headers() })).json();
+      document.getElementById('srvBody').innerHTML = servers.map(s => `
+        <tr><td>${s.name}</td><td>${s.type}</td><td>${s.host}</td><td><button onclick="delItem('servers','${s.id}')">حذف</button></td></tr>`).join('');
+      const releases = await (await fetch('/api/releases', { headers: headers() })).json();
+      document.getElementById('relBody').innerHTML = releases.map(r => `
+        <tr><td>${r.versionName}</td><td>${r.versionCode}</td><td>${r.channel}</td><td>${r.releaseDate}</td><td>${r.downloadUrl || '—'}</td></tr>`).join('');
+    }
+    async function addSub(e) {
+      e.preventDefault();
+      await fetch('/api/subscribers', { method: 'POST', headers: headers(), body: JSON.stringify({
+        username: subUser.value, serverName: subServer.value, resellerName: subReseller.value,
+        planDays: subDays.value, maxConnections: subCons.value
+      })});
+      e.target.reset(); refreshAll();
+    }
+    async function addReseller(e) {
+      e.preventDefault();
+      await fetch('/api/resellers', { method: 'POST', headers: headers(), body: JSON.stringify({ name: resName.value, email: resEmail.value, credits: resCredits.value }) });
+      e.target.reset(); refreshAll();
+    }
+    async function addServer(e) {
+      e.preventDefault();
+      await fetch('/api/servers', { method: 'POST', headers: headers(), body: JSON.stringify({ name: srvName.value, type: srvType.value, host: srvHost.value }) });
+      e.target.reset(); refreshAll();
+    }
+    async function addRelease(e) {
+      e.preventDefault();
+      await fetch('/api/releases', { method: 'POST', headers: headers(), body: JSON.stringify({
+        versionName: relName.value, versionCode: relCode.value, channel: relChannel.value, downloadUrl: relUrl.value, notesAr: relNotesAr.value
+      })});
+      e.target.reset(); refreshAll();
+    }
+    async function toggleSub(id) { await fetch('/api/subscribers/' + id + '/toggle', { method: 'PATCH', headers: headers() }); refreshAll(); }
+    async function delItem(type, id) { await fetch('/api/' + type + '/' + id, { method: 'DELETE', headers: headers() }); refreshAll(); }
+    refreshAll();
+  </script>
+</body>
+</html>
