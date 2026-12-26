@@ -46,6 +46,7 @@
       <button class="active" onclick="showTab('subscribers', this)">المشتركون</button>
       <button onclick="showTab('resellers', this)">الموزعون</button>
       <button onclick="showTab('servers', this)">السيرفرات</button>
+      <button onclick="showTab('devices', this)">الأجهزة والماك (MAC)</button>
       <button onclick="showTab('releases', this)">التحديثات والرجوع (APK)</button>
     </div>
 
@@ -82,6 +83,20 @@
         <button class="primary" type="submit">إضافة</button>
       </form>
       <table><thead><tr><th>الاسم</th><th>النوع</th><th>الرابط</th><th>إجراء</th></tr></thead><tbody id="srvBody"></tbody></table>
+    </section>
+
+    <section class="panel" id="tab-devices" style="display:none;">
+      <h3>تفعيل الأجهزة بالماك أدرس ومفتاح الجهاز (MAC / Device Key)</h3>
+      <form onsubmit="addDevice(event)">
+        <input id="devMac" placeholder="MAC (AA:BB:CC:DD:EE:FF)" required />
+        <input id="devKey" placeholder="Device Key (1234-5678)" required />
+        <input id="devServerName" placeholder="اسم السيرفر / التطبيق" />
+        <input id="devServerUrl" value="http://r9r.link:2082" placeholder="رابط السيرفر" />
+        <input id="devUser" placeholder="اسم المستخدم" />
+        <input id="devPass" placeholder="كلمة المرور" />
+        <button class="primary" type="submit">حفظ وتفعيل</button>
+      </form>
+      <table><thead><tr><th>MAC</th><th>المفتاح</th><th>السيرفر</th><th>المستخدم</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="devBody"></tbody></table>
     </section>
 
     <section class="panel" id="tab-releases" style="display:none;">
@@ -132,7 +147,21 @@
       const releases = await (await fetch('/api/releases', { headers: headers() })).json();
       document.getElementById('relBody').innerHTML = releases.map(r => `
         <tr><td>${r.versionName}</td><td>${r.versionCode}</td><td>${r.channel}</td><td>${r.releaseDate}</td><td>${r.downloadUrl || '—'}</td></tr>`).join('');
+      const devices = await (await fetch('/api/devices', { headers: headers() })).json();
+      document.getElementById('devBody').innerHTML = devices.map(d => `
+        <tr><td>${d.mac}</td><td>${d.deviceKey}</td><td>${d.serverName || d.serverUrl}</td><td>${d.username || '—'}</td>
+        <td><span class="badge ${d.status === 'approved' ? '' : 'off'}">${d.status}</span></td>
+        <td><button onclick="approveDev('${d.id}')">تفعيل/حظر</button> <button onclick="delItem('devices','${d.id}')">حذف</button></td></tr>`).join('');
     }
+    async function addDevice(e) {
+      e.preventDefault();
+      await fetch('/api/devices', { method: 'POST', headers: headers(), body: JSON.stringify({
+        mac: devMac.value, deviceKey: devKey.value, serverName: devServerName.value,
+        serverUrl: devServerUrl.value, username: devUser.value, password: devPass.value, status: 'approved'
+      })});
+      e.target.reset(); refreshAll();
+    }
+    async function approveDev(id) { await fetch('/api/devices/' + id + '/approve', { method: 'PATCH', headers: headers() }); refreshAll(); }
     async function addSub(e) {
       e.preventDefault();
       await fetch('/api/subscribers', { method: 'POST', headers: headers(), body: JSON.stringify({

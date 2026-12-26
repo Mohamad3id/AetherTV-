@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +24,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.NightlightRound
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,22 +63,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.MediaItemEntity
-import com.example.data.model.UserProfile
+import com.example.data.model.MediaType
+import com.example.data.model.ServerProfile
+import com.example.data.model.SyncState
 import com.example.data.model.WatchHistoryEntity
+import com.example.data.remote.WeatherInfo
 import com.example.ui.components.ContinueWatchingCard
-import com.example.ui.components.LatestAdditionsRibbon
 import com.example.ui.components.MediaArtwork
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.QualityBadgePill
 import com.example.ui.localization.AppStrings
 import com.example.ui.theme.CinemaCrimson
+import com.example.ui.theme.CinemaCyan
 import com.example.ui.theme.CinemaGold
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
@@ -77,50 +92,87 @@ import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
     appBrandName: String,
     strings: AppStrings,
+    activeServer: ServerProfile?,
+    weatherInfo: WeatherInfo?,
+    syncState: SyncState,
     latestAdditions: List<MediaItemEntity>,
     movies: List<MediaItemEntity>,
     series: List<MediaItemEntity>,
     liveChannels: List<MediaItemEntity>,
     favorites: List<MediaItemEntity>,
     watchHistory: List<WatchHistoryEntity>,
-    profiles: List<UserProfile>,
-    activeProfileId: String,
     autoPlayPreviews: Boolean,
     isWideScreen: Boolean,
     onPlay: (MediaItemEntity) -> Unit,
     onOpenDetails: (MediaItemEntity) -> Unit,
     onResumeHistory: (WatchHistoryEntity) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
-    onShare: (MediaItemEntity) -> Unit,
     onLaunchScreensaver: () -> Unit,
-    onSelectProfile: (String) -> Unit,
-    onNavigateServers: () -> Unit,
+    onNavigateLive: () -> Unit,
+    onNavigateMovies: () -> Unit,
+    onNavigateSeries: () -> Unit,
+    onNavigateFavorites: () -> Unit,
+    onRefreshServer: () -> Unit,
+    onRefreshWeather: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onRequestExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val heroCandidates = remember(latestAdditions, movies) {
-        (latestAdditions.filter { !it.localDrawableRes.isNullOrBlank() || it.posterUrl.isNotBlank() }
-            .ifEmpty { movies }).take(4)
+    // Latest movies & series for fullscreen hero carousel
+    val heroCandidates = remember(latestAdditions, movies, series) {
+        val vod = latestAdditions.filter { it.mediaType != MediaType.LIVE }
+        (vod.ifEmpty { movies + series }.ifEmpty { latestAdditions }).take(15)
     }
     var heroIndex by remember { mutableIntStateOf(0) }
+    if (heroIndex >= heroCandidates.size && heroCandidates.isNotEmpty()) {
+        heroIndex = 0
+    }
 
     LaunchedEffect(heroCandidates.size, autoPlayPreviews) {
         if (autoPlayPreviews && heroCandidates.size > 1) {
             while (true) {
-                delay(7000)
+                delay(9000)
                 heroIndex = (heroIndex + 1) % heroCandidates.size
             }
         }
     }
 
+    // Live clock
+    var currentTime by remember { mutableStateOf("") }
+    var currentDate by remember { mutableStateOf("") }
+    LaunchedEffect(strings.isArabic) {
+        val locale = if (strings.isArabic) Locale("ar") else Locale.US
+        val timeFmt = SimpleDateFormat("HH:mm", locale)
+        val dateFmt = SimpleDateFormat("EEE, d MMM", locale)
+        while (true) {
+            val now = Date()
+            currentTime = timeFmt.format(now)
+            currentDate = dateFmt.format(now)
+            delay(15_000L)
+        }
+    }
+
+    val expiryLabel = remember(activeServer?.expiryDate, strings.isArabic) {
+        val exp = activeServer?.expiryDate
+        if (exp == null || exp <= 0L) {
+            if (strings.isArabic) "غير محدود" else "Unlimited"
+        } else {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(exp))
+            val daysLeft = ((exp - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+            if (strings.isArabic) "$fmt ($daysLeft يوم)" else "$fmt (${daysLeft}d)"
+        }
+    }
+
     val heroItem = heroCandidates.getOrNull(heroIndex)
     val cardWidth = if (isWideScreen) 236.dp else 196.dp
-    var showProfileMenu by remember { mutableStateOf(false) }
-    val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
     LazyColumn(
         modifier = modifier
@@ -129,17 +181,19 @@ fun HomeScreen(
             .testTag("home_screen_list"),
         contentPadding = PaddingValues(bottom = 110.dp)
     ) {
-        // Hero Showcase Banner with Top Overlay Bar
-        item(key = "hero_section") {
+        // FULLSCREEN HERO SHOWCASE + HUD + PRIMARY QUICK DOCK
+        item(key = "fullscreen_hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isWideScreen) 430.dp else 400.dp)
+                    .height(if (isWideScreen) 640.dp else 660.dp)
             ) {
+                // Fullscreen Backdrop Artwork
                 if (heroItem != null) {
                     Crossfade(
                         targetState = heroItem,
-                        label = "heroCrossfade",
+                        animationSpec = tween(700),
+                        label = "heroBackdropFade",
                         modifier = Modifier.fillMaxSize()
                     ) { current ->
                         MediaArtwork(
@@ -150,301 +204,397 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    Box(modifier = Modifier.fillMaxSize().background(ObsidianCard))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(listOf(Color(0xFF1A0E12), ObsidianBg))
+                            )
+                    )
                 }
 
-                // Cinematic top + bottom gradient fades
+                // Multi-layered cinematic scrims for razor-sharp readability
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to ObsidianBg.copy(alpha = 0.72f),
-                                0.28f to Color.Transparent,
-                                0.58f to ObsidianBg.copy(alpha = 0.35f),
-                                0.88f to ObsidianBg.copy(alpha = 0.92f),
+                                0f to ObsidianBg.copy(alpha = 0.86f),
+                                0.24f to ObsidianBg.copy(alpha = 0.25f),
+                                0.52f to ObsidianBg.copy(alpha = 0.30f),
+                                0.82f to ObsidianBg.copy(alpha = 0.90f),
                                 1f to ObsidianBg
                             )
                         )
                 )
 
-                // Top Brand & Action Bar
-                Row(
+                // TOP HUD BAR: Brand, Clock, Weather, Subscription Expiry, Screensaver, Settings, Exit
+                Column(
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(CinemaCrimson),
-                            contentAlignment = Alignment.Center
+                        // Server / App Brand Name
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = appBrandName,
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 19.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "4K STREAMING",
-                                fontSize = 10.sp,
-                                color = TextSecondary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        IconButton(
-                            onClick = onLaunchScreensaver,
-                            modifier = Modifier.testTag("launch_screensaver_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NightlightRound,
-                                contentDescription = strings.screensaver,
-                                tint = CinemaGold,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        if (heroItem != null) {
-                            IconButton(
-                                onClick = { onShare(heroItem) },
-                                modifier = Modifier.testTag("hero_share_button")
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(CinemaCrimson),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Cast,
-                                    contentDescription = strings.shareCast,
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(22.dp)
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            Column {
+                                Text(
+                                    text = appBrandName,
+                                    fontFamily = OutfitFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 20.sp,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (strings.isArabic) "أحدث إضافات السيرفر" else "Latest Server Additions",
+                                    color = CinemaGold,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
-                        Box {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(activeProfile.accentColorHex).copy(alpha = 0.28f),
+
+                        // Utility buttons: Screensaver, Settings, Exit
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = onLaunchScreensaver,
                                 modifier = Modifier
-                                    .border(1.5.dp, Color(activeProfile.accentColorHex), CircleShape)
-                                    .clickable { showProfileMenu = true }
-                                    .testTag("profile_switcher_button")
+                                    .clip(CircleShape)
+                                    .background(ObsidianCard.copy(alpha = 0.72f))
+                                    .testTag("home_screensaver_button")
                             ) {
-                                Box(
-                                    modifier = Modifier.size(48.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Person,
-                                        contentDescription = activeProfile.nameAr,
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Icon(Icons.Rounded.NightlightRound, contentDescription = strings.screensaver, tint = CinemaGold, modifier = Modifier.size(20.dp))
                             }
-                            DropdownMenu(
-                                expanded = showProfileMenu,
-                                onDismissRequest = { showProfileMenu = false },
-                                modifier = Modifier.background(ObsidianElevated)
+                            IconButton(
+                                onClick = onNavigateSettings,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(ObsidianCard.copy(alpha = 0.72f))
+                                    .testTag("home_settings_button")
                             ) {
-                                profiles.forEach { profile ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (strings.isArabic) profile.nameAr else profile.nameEn,
-                                                color = if (profile.id == activeProfileId) CinemaCrimson else TextPrimary,
-                                                fontWeight = if (profile.id == activeProfileId) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        onClick = {
-                                            onSelectProfile(profile.id)
-                                            showProfileMenu = false
-                                        }
-                                    )
-                                }
+                                Icon(Icons.Rounded.Settings, contentDescription = strings.navSettings, tint = TextPrimary, modifier = Modifier.size(20.dp))
                             }
+                            IconButton(
+                                onClick = onRequestExit,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(CinemaCrimson.copy(alpha = 0.28f))
+                                    .border(1.dp, CinemaCrimson.copy(alpha = 0.6f), CircleShape)
+                                    .testTag("home_exit_button")
+                            ) {
+                                Icon(Icons.Rounded.ExitToApp, contentDescription = if (strings.isArabic) "خروج" else "Exit", tint = CinemaCrimson, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+
+                    // Status Pills Row: Live Time + Weather + Subscription Expiry
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            HudStatusPill(
+                                icon = Icons.Rounded.Schedule,
+                                text = "$currentTime • $currentDate",
+                                accent = TextPrimary
+                            )
+                        }
+                        item {
+                            val weatherText = if (weatherInfo != null) {
+                                "${weatherInfo.city}: ${weatherInfo.temperatureC.toInt()}°C • ${weatherInfo.label(strings.isArabic)}"
+                            } else {
+                                if (strings.isArabic) "الطقس: --°" else "Weather: --°"
+                            }
+                            HudStatusPill(
+                                icon = Icons.Rounded.Cloud,
+                                text = weatherText,
+                                accent = CinemaCyan,
+                                onClick = onRefreshWeather
+                            )
+                        }
+                        item {
+                            HudStatusPill(
+                                icon = Icons.Rounded.DateRange,
+                                text = (if (strings.isArabic) "الاشتراك: " else "Expires: ") + expiryLabel,
+                                accent = LiveEmerald
+                            )
                         }
                     }
                 }
 
-                // Hero Content Overlay
-                if (heroItem != null) {
-                    Column(
+                // PREV / NEXT SLIDE BUTTONS on edges
+                if (heroCandidates.size > 1) {
+                    IconButton(
+                        onClick = {
+                            heroIndex = if (heroIndex > 0) heroIndex - 1 else heroCandidates.lastIndex
+                        },
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .align(Alignment.CenterStart)
+                            .padding(start = 12.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianBg.copy(alpha = 0.62f))
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                            .testTag("hero_prev_button")
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            QualityBadgePill(
-                                text = heroItem.qualityBadge,
-                                containerColor = CinemaCrimson
-                            )
-                            if (heroItem.isNew) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = if (strings.isArabic) "السابقة" else "Previous",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            heroIndex = (heroIndex + 1) % heroCandidates.size
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 12.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianBg.copy(alpha = 0.62f))
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                            .testTag("hero_next_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = if (strings.isArabic) "التالية" else "Next",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+
+                // BOTTOM AREA: Latest Addition Details + Watch Now + Primary Navigation Dock
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (heroItem != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                QualityBadgePill(text = heroItem.qualityBadge, containerColor = CinemaCrimson)
                                 QualityBadgePill(
-                                    text = strings.newBadge,
+                                    text = if (heroItem.mediaType == MediaType.SERIES) strings.navSeries else strings.navMovies,
                                     containerColor = CinemaGold,
                                     contentColor = ObsidianBg
                                 )
+                                if (heroItem.rating > 0f) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(ObsidianBg.copy(alpha = 0.72f))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Star, contentDescription = null, tint = CinemaGold, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            text = String.format("%.1f", heroItem.rating),
+                                            color = TextPrimary,
+                                            fontFamily = OutfitFontFamily,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${heroItem.year} • ${heroItem.category}",
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                             }
-                            if (heroItem.rating > 0f) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+
+                            Text(
+                                text = heroItem.title,
+                                style = MaterialTheme.typography.displayLarge,
+                                color = TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            if (heroItem.synopsis.isNotBlank()) {
+                                Text(
+                                    text = heroItem.synopsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = { onPlay(heroItem) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson, contentColor = Color.White),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(ObsidianBg.copy(alpha = 0.72f))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .focusable()
+                                        .testTag("hero_watch_now_button")
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (strings.isArabic) "شاهد الآن" else "Watch Now",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onOpenDetails(heroItem) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, ObsidianBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = ObsidianCard.copy(alpha = 0.82f),
+                                        contentColor = TextPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .focusable()
+                                        .testTag("hero_details_button")
+                                ) {
+                                    Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.moreInfo)
+                                }
+
+                                IconButton(
+                                    onClick = { onToggleFavorite(heroItem) },
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(ObsidianCard.copy(alpha = 0.82f))
+                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        tint = CinemaGold,
-                                        modifier = Modifier.size(13.dp)
+                                        imageVector = if (heroItem.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                        contentDescription = strings.addToList,
+                                        tint = if (heroItem.isFavorite) CinemaGold else TextPrimary
                                     )
+                                }
+
+                                if (heroCandidates.size > 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                     Text(
-                                        text = String.format("%.1f", heroItem.rating),
-                                        color = TextPrimary,
+                                        text = "${heroIndex + 1} / ${heroCandidates.size}",
                                         fontFamily = OutfitFontFamily,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
                                     )
                                 }
                             }
-                            Text(
-                                text = "${heroItem.year} • ${heroItem.category}",
-                                color = TextSecondary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = heroItem.title,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = heroItem.synopsis,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    } else {
+                        // Clean state when server is connected (e.g. MAC awaiting approval)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = ObsidianCard.copy(alpha = 0.88f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, CinemaGold.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                         ) {
-                            Button(
-                                onClick = { onPlay(heroItem) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CinemaCrimson,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .focusable()
-                                    .testTag("hero_play_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = if (strings.isArabic) "لا توجد إضافات متاحة حالياً" else "No additions loaded yet",
+                                    color = TextPrimary,
+                                    style = MaterialTheme.typography.titleMedium
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = strings.playNow, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = { onOpenDetails(heroItem) },
-                                shape = RoundedCornerShape(12.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, ObsidianBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = ObsidianCard.copy(alpha = 0.78f),
-                                    contentColor = TextPrimary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .focusable()
-                                    .testTag("hero_info_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = if (strings.isArabic) "اضغط على تحديث السيرفر لجلب أحدث القنوات والأفلام والمسلسلات" else "Tap Refresh Server to fetch channels, movies, and series",
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = strings.moreInfo)
-                            }
-                            IconButton(
-                                onClick = { onToggleFavorite(heroItem) },
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(ObsidianCard.copy(alpha = 0.78f))
-                                    .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
-                                    .testTag("hero_favorite_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (heroItem.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                    contentDescription = strings.addToList,
-                                    tint = if (heroItem.isFavorite) CinemaGold else TextPrimary
-                                )
-                            }
-                        }
-                        if (heroCandidates.size > 1) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                heroCandidates.forEachIndexed { idx, _ ->
-                                    Box(
-                                        modifier = Modifier
-                                            .height(3.dp)
-                                            .width(if (idx == heroIndex) 26.dp else 10.dp)
-                                            .clip(CircleShape)
-                                            .background(if (idx == heroIndex) CinemaCrimson else Color.White.copy(alpha = 0.35f))
-                                            .clickable { heroIndex = idx }
-                                    )
-                                }
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // Latest Additions Ribbon (prominently requested on Home/TV screen!)
-        if (latestAdditions.isNotEmpty()) {
-            item(key = "latest_ribbon") {
-                LatestAdditionsRibbon(
-                    title = strings.latestAdditionsRibbon,
-                    items = latestAdditions,
-                    newBadgeText = strings.newBadge,
-                    onItemClick = onOpenDetails,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                )
+                    // PRIMARY HOME ACTION DOCK: Live TV, Movies, Series, Favorites, Refresh Server
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        item {
+                            HomeActionTile(
+                                icon = Icons.Rounded.LiveTv,
+                                label = if (strings.isArabic) "القنوات" else "Live TV",
+                                accent = LiveEmerald,
+                                onClick = onNavigateLive,
+                                testTag = "dock_live_button"
+                            )
+                        }
+                        item {
+                            HomeActionTile(
+                                icon = Icons.Rounded.Movie,
+                                label = strings.navMovies,
+                                accent = CinemaCrimson,
+                                onClick = onNavigateMovies,
+                                testTag = "dock_movies_button"
+                            )
+                        }
+                        item {
+                            HomeActionTile(
+                                icon = Icons.Rounded.Tv,
+                                label = strings.navSeries,
+                                accent = CinemaCyan,
+                                onClick = onNavigateSeries,
+                                testTag = "dock_series_button"
+                            )
+                        }
+                        item {
+                            HomeActionTile(
+                                icon = Icons.Rounded.Favorite,
+                                label = if (strings.isArabic) "المفضلة" else "Favorites",
+                                accent = CinemaGold,
+                                badge = if (favorites.isNotEmpty()) "${favorites.size}" else null,
+                                onClick = onNavigateFavorites,
+                                testTag = "dock_favorites_button"
+                            )
+                        }
+                        item {
+                            HomeActionTile(
+                                icon = Icons.Rounded.Refresh,
+                                label = if (strings.isArabic) "تحديث السيرفر" else "Refresh Server",
+                                accent = Color(0xFFA855F7),
+                                isLoading = syncState.isSyncing,
+                                onClick = onRefreshServer,
+                                testTag = "dock_refresh_button"
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -467,15 +617,14 @@ fun HomeScreen(
             }
         }
 
-        // My List / Favorites
-        if (favorites.isNotEmpty()) {
-            item(key = "my_list") {
-                SectionHeader(title = strings.myList)
+        if (movies.isNotEmpty()) {
+            item(key = "movies_row") {
+                SectionHeader(title = strings.trendingMovies)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(favorites, key = { "fav_${it.id}" }) { item ->
+                    items(movies.take(25), key = { "mov_${it.id}" }) { item ->
                         MediaPosterCard(
                             item = item,
                             newBadgeText = strings.newBadge,
@@ -488,59 +637,130 @@ fun HomeScreen(
             }
         }
 
-        // Featured Movies Row
-        item(key = "movies_row") {
-            SectionHeader(title = strings.trendingMovies)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(movies, key = { "mov_${it.id}" }) { item ->
-                    MediaPosterCard(
-                        item = item,
-                        newBadgeText = strings.newBadge,
-                        liveBadgeText = strings.liveBadge,
-                        onClick = { onOpenDetails(item) },
-                        modifier = Modifier.width(cardWidth)
-                    )
+        if (series.isNotEmpty()) {
+            item(key = "series_row") {
+                SectionHeader(title = strings.topSeries)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(series.take(25), key = { "ser_${it.id}" }) { item ->
+                        MediaPosterCard(
+                            item = item,
+                            newBadgeText = strings.newBadge,
+                            liveBadgeText = strings.liveBadge,
+                            onClick = { onOpenDetails(item) },
+                            modifier = Modifier.width(cardWidth)
+                        )
+                    }
                 }
             }
         }
 
-        // Latest Series Row
-        item(key = "series_row") {
-            SectionHeader(title = strings.topSeries)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(series, key = { "ser_${it.id}" }) { item ->
-                    MediaPosterCard(
-                        item = item,
-                        newBadgeText = strings.newBadge,
-                        liveBadgeText = strings.liveBadge,
-                        onClick = { onOpenDetails(item) },
-                        modifier = Modifier.width(cardWidth)
-                    )
+        if (liveChannels.isNotEmpty()) {
+            item(key = "live_row") {
+                SectionHeader(title = strings.liveChannels)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(liveChannels.take(25), key = { "live_${it.id}" }) { item ->
+                        MediaPosterCard(
+                            item = item,
+                            newBadgeText = strings.newBadge,
+                            liveBadgeText = strings.liveBadge,
+                            onClick = { onPlay(item) },
+                            modifier = Modifier.width(cardWidth)
+                        )
+                    }
                 }
             }
         }
+    }
+}
 
-        // Live Channels Row
-        item(key = "live_row") {
-            SectionHeader(title = strings.liveChannels)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+@Composable
+private fun HudStatusPill(
+    icon: ImageVector,
+    text: String,
+    accent: Color,
+    onClick: (() -> Unit)? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = ObsidianBg.copy(alpha = 0.72f),
+        modifier = Modifier
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(99.dp))
+            .let { if (onClick != null) it.clickable { onClick() } else it }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+            Text(
+                text = text,
+                color = TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeActionTile(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    badge: String? = null,
+    isLoading: Boolean = false,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ObsidianCard.copy(alpha = 0.90f),
+        modifier = Modifier
+            .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+            .focusable()
+            .clickable { onClick() }
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
             ) {
-                items(liveChannels, key = { "live_${it.id}" }) { item ->
-                    MediaPosterCard(
-                        item = item,
-                        newBadgeText = strings.newBadge,
-                        liveBadgeText = strings.liveBadge,
-                        onClick = { onPlay(item) },
-                        modifier = Modifier.width(cardWidth)
-                    )
+                if (isLoading) {
+                    CircularProgressIndicator(color = accent, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(19.dp))
+                }
+            }
+            Text(
+                text = label,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge
+            )
+            if (badge != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(badge, color = ObsidianBg, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

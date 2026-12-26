@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -17,12 +18,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,17 +39,22 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.MediaType
 import com.example.ui.AppDestination
 import com.example.ui.MainViewModel
 import com.example.ui.screens.AccountServersScreen
@@ -58,7 +68,7 @@ import com.example.ui.screens.SettingsUpdatesScreen
 import com.example.ui.theme.AetherTvTheme
 import com.example.ui.theme.CinemaCrimson
 import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -82,6 +92,7 @@ private data class NavItem(
 @Composable
 private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val prefs by vm.preferences.collectAsStateWithLifecycle()
     val strings by vm.strings.collectAsStateWithLifecycle()
     val destination by vm.currentDestination.collectAsStateWithLifecycle()
@@ -107,6 +118,11 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
     val feedback by vm.feedbackMessage.collectAsStateWithLifecycle()
     val showLoginOverride by vm.showLoginOverride.collectAsStateWithLifecycle()
     val isReady by vm.isReady.collectAsStateWithLifecycle()
+    val weatherInfo by vm.weatherInfo.collectAsStateWithLifecycle()
+    val macChecking by vm.macChecking.collectAsStateWithLifecycle()
+    val macStatusMessage by vm.macStatusMessage.collectAsStateWithLifecycle()
+
+    var showExitDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -116,18 +132,22 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
         }
     }
 
+    val activeServer = remember(servers) {
+        servers.firstOrNull { it.isActive } ?: servers.firstOrNull()
+    }
+
     AetherTvTheme(isRtl = prefs.language == "ar") {
-        // Wait briefly for legacy sample purge before deciding login vs home
         if (!isReady) {
             Box(modifier = Modifier.fillMaxSize().background(ObsidianBg))
             return@AetherTvTheme
         }
 
-        // Dedicated Login Screen when no server is connected or user switches accounts
         val hasConnectedServer = servers.isNotEmpty()
         if (!hasConnectedServer || showLoginOverride) {
             if (hasConnectedServer && showLoginOverride) {
                 BackHandler { vm.dismissLoginScreen() }
+            } else {
+                BackHandler { showExitDialog = true }
             }
             Box(
                 modifier = Modifier
@@ -139,19 +159,33 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                     appBrandName = prefs.appBrandName,
                     strings = strings,
                     syncState = syncState,
+                    deviceIdentity = vm.deviceIdentity,
+                    defaultPanelUrl = prefs.renderPanelUrl,
+                    macChecking = macChecking,
+                    macStatusMessage = macStatusMessage,
                     onLanguageChange = { vm.updateLanguage(it) },
                     onLoginXtream = { name, url, user, pass ->
                         vm.addXtreamServer(name, url, user, pass, prefs.renderPanelUrl)
                     },
                     onLoginM3u = { name, m3uUrl ->
                         vm.addM3uServer(name, m3uUrl, prefs.renderPanelUrl)
+                    },
+                    onActivateMac = { panelUrl, serverName, serverUrl ->
+                        vm.activateWithMac(panelUrl, serverName, serverUrl)
                     }
+                )
+            }
+            if (showExitDialog) {
+                ExitConfirmationDialog(
+                    isArabic = strings.isArabic,
+                    onConfirm = { activity?.finish() },
+                    onDismiss = { showExitDialog = false }
                 )
             }
             return@AetherTvTheme
         }
 
-        // Fullscreen Player Mode
+        // Fullscreen Video Player Mode
         val playback = activePlayback
         if (playback != null) {
             PlayerScreen(
@@ -174,7 +208,7 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
             return@AetherTvTheme
         }
 
-        // Fullscreen Ambient Screensaver Showcase Mode
+        // Ambient Screensaver Showcase Mode
         if (isScreensaver) {
             ScreensaverScreen(
                 items = latest,
@@ -185,16 +219,19 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
             return@AetherTvTheme
         }
 
-        // Back button returns to Home from secondary tabs
+        // Back handling: secondary tabs return to Home; Home triggers Exit Confirmation
         if (destination != AppDestination.HOME) {
             BackHandler { vm.navigateTo(AppDestination.HOME) }
+        } else {
+            BackHandler { showExitDialog = true }
         }
 
         val allNavItems = listOf(
             NavItem(AppDestination.HOME, strings.navHome, Icons.Rounded.Home),
+            NavItem(AppDestination.LIVE, strings.navLive, Icons.Rounded.LiveTv),
             NavItem(AppDestination.MOVIES, strings.navMovies, Icons.Rounded.Movie),
             NavItem(AppDestination.SERIES, strings.navSeries, Icons.Rounded.Tv),
-            NavItem(AppDestination.LIVE, strings.navLive, Icons.Rounded.LiveTv),
+            NavItem(AppDestination.FAVORITES, strings.myList, Icons.Rounded.Favorite),
             NavItem(AppDestination.SEARCH, strings.navSearch, Icons.Rounded.Search),
             NavItem(AppDestination.SERVERS, strings.navServers, Icons.Rounded.Dns),
             NavItem(AppDestination.SETTINGS, strings.navSettings, Icons.Rounded.Settings)
@@ -226,7 +263,11 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                         ) {
                             phoneNavItems.forEach { item ->
                                 val selected = destination == item.destination ||
-                                    (item.destination == AppDestination.MOVIES && (destination == AppDestination.SERIES || destination == AppDestination.LIVE))
+                                    (item.destination == AppDestination.MOVIES && (
+                                        destination == AppDestination.SERIES ||
+                                            destination == AppDestination.LIVE ||
+                                            destination == AppDestination.FAVORITES
+                                        ))
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { vm.navigateTo(item.destination) },
@@ -278,24 +319,52 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                             AppDestination.HOME -> HomeScreen(
                                 appBrandName = prefs.appBrandName,
                                 strings = strings,
+                                activeServer = activeServer,
+                                weatherInfo = weatherInfo,
+                                syncState = syncState,
                                 latestAdditions = latest,
                                 movies = movies,
                                 series = series,
                                 liveChannels = live,
                                 favorites = favorites,
                                 watchHistory = history,
-                                profiles = vm.profiles,
-                                activeProfileId = prefs.activeProfileId,
                                 autoPlayPreviews = prefs.autoPlayPreviews,
                                 isWideScreen = isWideScreen,
                                 onPlay = { vm.playMedia(it) },
                                 onOpenDetails = { vm.openDetails(it) },
                                 onResumeHistory = { vm.resumeHistory(it) },
                                 onToggleFavorite = { vm.toggleFavorite(it) },
-                                onShare = { vm.shareStream(context, it) },
                                 onLaunchScreensaver = { vm.setScreensaverActive(true) },
-                                onSelectProfile = { vm.selectProfile(it) },
-                                onNavigateServers = { vm.navigateTo(AppDestination.SERVERS) }
+                                onNavigateLive = { vm.navigateTo(AppDestination.LIVE) },
+                                onNavigateMovies = { vm.navigateTo(AppDestination.MOVIES) },
+                                onNavigateSeries = { vm.navigateTo(AppDestination.SERIES) },
+                                onNavigateFavorites = { vm.navigateTo(AppDestination.FAVORITES) },
+                                onRefreshServer = { vm.refreshActiveServer() },
+                                onRefreshWeather = { vm.refreshWeather() },
+                                onNavigateSettings = { vm.navigateTo(AppDestination.SETTINGS) },
+                                onRequestExit = { showExitDialog = true }
+                            )
+
+                            AppDestination.FAVORITES -> CatalogScreen(
+                                title = strings.myList,
+                                strings = strings,
+                                items = favorites.filter {
+                                    searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
+                                },
+                                categories = emptyList(),
+                                selectedCategory = "ALL",
+                                sortBy = sortBy,
+                                searchQuery = searchQuery,
+                                showTypeSelector = false,
+                                selectedType = null,
+                                isWideScreen = isWideScreen,
+                                onSearchQueryChange = { vm.updateSearchQuery(it) },
+                                onCategorySelected = { vm.selectCategory(it) },
+                                onSortSelected = { vm.selectSort(it) },
+                                onTypeSelected = { vm.setSearchTypeFilter(it) },
+                                onItemClick = { item ->
+                                    if (item.mediaType == MediaType.LIVE) vm.playMedia(item) else vm.openDetails(item)
+                                }
                             )
 
                             AppDestination.MOVIES,
@@ -324,11 +393,7 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                                     onSortSelected = { vm.selectSort(it) },
                                     onTypeSelected = { vm.setSearchTypeFilter(it) },
                                     onItemClick = { item ->
-                                        if (item.mediaType == com.example.data.model.MediaType.LIVE) {
-                                            vm.playMedia(item)
-                                        } else {
-                                            vm.openDetails(item)
-                                        }
+                                        if (item.mediaType == MediaType.LIVE) vm.playMedia(item) else vm.openDetails(item)
                                     }
                                 )
                             }
@@ -376,5 +441,56 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                 onShare = { vm.shareStream(context, item) }
             )
         }
+
+        // Exit Confirmation Dialog
+        if (showExitDialog) {
+            ExitConfirmationDialog(
+                isArabic = strings.isArabic,
+                onConfirm = { activity?.finish() },
+                onDismiss = { showExitDialog = false }
+            )
+        }
     }
+}
+
+@Composable
+private fun ExitConfirmationDialog(
+    isArabic: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianElevated,
+        title = {
+            Text(
+                text = if (isArabic) "تأكيد الخروج" else "Exit Application",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = if (isArabic) {
+                    "هل أنت متأكد من أنك تريد الخروج من التطبيق؟"
+                } else {
+                    "Are you sure you want to exit the app?"
+                },
+                color = TextSecondary
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson, contentColor = Color.White)
+            ) {
+                Text(if (isArabic) "نعم، خروج" else "Exit", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isArabic) "إلغاء" else "Cancel", color = TextPrimary)
+            }
+        }
+    )
 }

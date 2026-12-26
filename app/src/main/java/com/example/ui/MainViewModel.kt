@@ -18,6 +18,8 @@ import com.example.data.model.SyncState
 import com.example.data.model.UpdateState
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchHistoryEntity
+import com.example.data.remote.DeviceIdentity
+import com.example.data.remote.WeatherInfo
 import com.example.ui.localization.AppStrings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -36,6 +38,7 @@ enum class AppDestination {
     MOVIES,
     SERIES,
     LIVE,
+    FAVORITES,
     SEARCH,
     SERVERS,
     SETTINGS
@@ -56,6 +59,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = app.container.mediaRepository
     private val prefsRepo = app.container.preferencesRepository
     private val updateService = app.container.updateService
+    private val weatherService = app.container.weatherService
+    private val deviceService = app.container.deviceActivationService
+
+    val deviceIdentity: DeviceIdentity = deviceService.getDeviceIdentity(application)
 
     val profiles: List<UserProfile> = listOf(
         UserProfile("main", "الرئيسية 4K", "Main 4K", isKids = false, accentColorHex = 0xFFE63946),
@@ -160,6 +167,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
+    private val _weatherInfo = MutableStateFlow<WeatherInfo?>(null)
+    val weatherInfo: StateFlow<WeatherInfo?> = _weatherInfo.asStateFlow()
+
+    private val _macChecking = MutableStateFlow(false)
+    val macChecking: StateFlow<Boolean> = _macChecking.asStateFlow()
+
+    private val _macStatusMessage = MutableStateFlow<String?>(null)
+    val macStatusMessage: StateFlow<String?> = _macStatusMessage.asStateFlow()
+
     private val _showLoginOverride = MutableStateFlow(false)
     val showLoginOverride: StateFlow<Boolean> = _showLoginOverride.asStateFlow()
 
@@ -169,6 +185,98 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.purgeSampleShowcase()
             isReady.value = true
+        }
+        viewModelScope.launch {
+            _weatherInfo.value = weatherService.fetchCurrentWeather()
+        }
+    }
+
+    fun refreshWeather() {
+        viewModelScope.launch {
+            _weatherInfo.value = weatherService.fetchCurrentWeather()
+        }
+    }
+
+    fun refreshActiveServer() {
+        val active = servers.value.firstOrNull { it.isActive } ?: servers.value.firstOrNull() ?: return
+        syncServer(active)
+    }
+
+    fun activateWithMac(panelUrl: String, serverName: String, serverUrl: String) {
+        viewModelScope.launch {
+            _macChecking.value = true
+            _macStatusMessage.value = null
+            // Always persist MAC/Device Key record into the Servers list
+            val cleanPanel = panelUrl.trim().ifBlank { preferences.value.renderPanelUrl }
+            val result = deviceService.registerAndCheckActivation(cleanPanel, deviceIdentity)
+            result.onSuccess { res ->
+                when (res.status.lowercase()) {
+                    "approved" -> {
+                        _macStatusMessage.value = if (preferences.value.language == "ar") {
+                            "تم التفعيل بنجاح من لوحة التحكم!"
+                        } else {
+                            "Activated by admin panel!"
+                        }
+                        val finalName = serverName.ifBlank { res.serverName }
+                        if (res.m3uUrl.isNotBlank()) {
+                            addM3uServer(finalName, res.m3uUrl, cleanPanel)
+                        } else if (res.serverUrl.isNotBlank() && res.username.isNotBlank()) {
+                            addXtreamServer(finalName, res.serverUrl, res.username, res.password, cleanPanel)
+                        } else {
+                            repo.saveMacDeviceProfile(
+                                macAddress = deviceIdentity.macAddress,
+                                deviceKey = deviceIdentity.deviceKey,
+                                panelUrl = cleanPanel,
+                                displayName = finalName,
+                                serverUrl = serverUrl
+                            )
+                            _showLoginOverride.value = false
+                            prefsRepo.updatePreferences {
+                                it.copy(
+                                    appBrandName = finalName.ifBlank { it.appBrandName },
+                                    renderPanelUrl = cleanPanel
+                                )
+                            }
+                        }
+                    }
+                    "blocked" -> {
+                        _macStatusMessage.value = if (preferences.value.language == "ar") {
+                            "تم حظر هذا الجهاز من لوحة التحكم"
+                        } else {
+                            "This device is blocked by the admin panel"
+                        }
+                    }
+                    else -> {
+                        repo.saveMacDeviceProfile(
+                            macAddress = deviceIdentity.macAddress,
+                            deviceKey = deviceIdentity.deviceKey,
+                            panelUrl = cleanPanel,
+                            displayName = serverName,
+                            serverUrl = serverUrl
+                        )
+                        _macStatusMessage.value = if (preferences.value.language == "ar") {
+                            "تم تسجيل الجهاز وحفظه في قائمة السيرفرات بانتظار التفعيل من لوحة التحكم"
+                        } else {
+                            "Device registered & saved to Servers list. Waiting for admin approval."
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                // Save MAC profile locally even when offline/unreachable panel
+                repo.saveMacDeviceProfile(
+                    macAddress = deviceIdentity.macAddress,
+                    deviceKey = deviceIdentity.deviceKey,
+                    panelUrl = cleanPanel,
+                    displayName = serverName,
+                    serverUrl = serverUrl
+                )
+                _macStatusMessage.value = if (preferences.value.language == "ar") {
+                    "تعذر الوصول للوحة التفعيل (${err.message}). تم حفظ الماك أدرس ومفتاح الجهاز في قائمة السيرفرات."
+                } else {
+                    "Could not reach panel (${err.message}). MAC & Device Key saved to Servers list."
+                }
+            }
+            _macChecking.value = false
         }
     }
 

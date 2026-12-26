@@ -13,6 +13,7 @@ enum class MediaType {
 enum class ServerType {
     XTREAM,
     M3U,
+    MAC_DEVICE,
     CUSTOM_API
 }
 

@@ -21,6 +21,7 @@ function loadStore() {
       servers: [],
       resellers: [],
       subscribers: [],
+      devices: [],
       announcements: [],
       releases: [
         {
@@ -181,6 +182,100 @@ app.post('/api/releases', requireAuth, (req, res) => {
   store.releases = [item, ...store.releases.filter(r => r.versionCode !== item.versionCode)];
   saveStore(store);
   res.status(201).json(item);
+});
+
+// Device / MAC Address Activation API (consumed by Android app LoginScreen)
+app.post('/api/devices/register', (req, res) => {
+  const store = loadStore();
+  if (!Array.isArray(store.devices)) store.devices = [];
+  const { mac, deviceKey } = req.body || {};
+  if (!mac || !deviceKey) return res.status(400).json({ error: 'mac and deviceKey required' });
+  const existing = store.devices.find(d => d.mac === mac && d.deviceKey === deviceKey);
+  if (existing) {
+    return res.json({ status: existing.status, mac: existing.mac });
+  }
+  const device = {
+    id: crypto.randomUUID(),
+    mac,
+    deviceKey,
+    status: 'pending',
+    allowManualEntry: true,
+    serverName: '',
+    serverUrl: 'http://r9r.link:2082',
+    username: '',
+    password: '',
+    m3uUrl: '',
+    createdAt: new Date().toISOString()
+  };
+  store.devices.unshift(device);
+  saveStore(store);
+  res.status(201).json({ status: device.status, mac: device.mac });
+});
+
+app.get('/api/devices/activate', (req, res) => {
+  const store = loadStore();
+  const list = Array.isArray(store.devices) ? store.devices : [];
+  const mac = String(req.query.mac || '').trim();
+  const key = String(req.query.key || '').trim();
+  const found = list.find(d => d.mac.toLowerCase() === mac.toLowerCase() && d.deviceKey.toLowerCase() === key.toLowerCase());
+  if (!found) {
+    return res.json({ status: 'pending', allowManualEntry: true, message: 'Device not registered yet' });
+  }
+  res.json({
+    status: found.status,
+    allowManualEntry: found.allowManualEntry !== false,
+    serverName: found.serverName || '',
+    serverUrl: found.serverUrl || '',
+    username: found.username || '',
+    password: found.password || '',
+    m3uUrl: found.m3uUrl || ''
+  });
+});
+
+app.get('/api/devices', requireAuth, (_req, res) => {
+  const store = loadStore();
+  res.json(Array.isArray(store.devices) ? store.devices : []);
+});
+
+app.post('/api/devices', requireAuth, (req, res) => {
+  const store = loadStore();
+  if (!Array.isArray(store.devices)) store.devices = [];
+  const { mac, deviceKey, status, serverName, serverUrl, username, password, m3uUrl } = req.body || {};
+  if (!mac || !deviceKey) return res.status(400).json({ error: 'mac and deviceKey required' });
+  const existingIdx = store.devices.findIndex(d => d.mac === mac);
+  const entry = {
+    id: existingIdx >= 0 ? store.devices[existingIdx].id : crypto.randomUUID(),
+    mac,
+    deviceKey,
+    status: status || 'approved',
+    allowManualEntry: true,
+    serverName: serverName || '',
+    serverUrl: serverUrl || 'http://r9r.link:2082',
+    username: username || '',
+    password: password || '',
+    m3uUrl: m3uUrl || '',
+    createdAt: new Date().toISOString()
+  };
+  if (existingIdx >= 0) store.devices[existingIdx] = entry; else store.devices.unshift(entry);
+  saveStore(store);
+  res.status(201).json(entry);
+});
+
+app.patch('/api/devices/:id/approve', requireAuth, (req, res) => {
+  const store = loadStore();
+  const list = Array.isArray(store.devices) ? store.devices : [];
+  const dev = list.find(d => d.id === req.params.id);
+  if (!dev) return res.status(404).json({ error: 'Not found' });
+  dev.status = dev.status === 'approved' ? 'blocked' : 'approved';
+  saveStore(store);
+  res.json(dev);
+});
+
+app.delete('/api/devices/:id', requireAuth, (req, res) => {
+  const store = loadStore();
+  store.devices = (store.devices || []).filter(d => d.id !== req.params.id);
+  saveStore(store);
+  res.json({ ok: true });
 });
 
 app.get('*', (_req, res) => {

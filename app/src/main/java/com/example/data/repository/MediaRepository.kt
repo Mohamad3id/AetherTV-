@@ -170,12 +170,42 @@ class MediaRepository(
         }
     }
 
+    suspend fun saveMacDeviceProfile(
+        macAddress: String,
+        deviceKey: String,
+        panelUrl: String,
+        displayName: String,
+        serverUrl: String = DEFAULT_XTREAM_SERVER_URL
+    ): ServerProfile = withContext(Dispatchers.IO) {
+        val resolvedName = displayName.trim().ifBlank { extractHostLabel(serverUrl) }
+        val serverId = "mac_${UUID.nameUUIDFromBytes("$macAddress|$deviceKey".toByteArray())}"
+        dao.deactivateAllServers()
+        val profile = ServerProfile(
+            id = serverId,
+            name = resolvedName,
+            type = ServerType.MAC_DEVICE,
+            baseUrl = serverUrl.trim().ifBlank { DEFAULT_XTREAM_SERVER_URL },
+            username = macAddress,
+            password = deviceKey,
+            adminApiUrl = panelUrl.trim(),
+            isActive = true,
+            status = "Pending Panel",
+            lastSyncedAt = System.currentTimeMillis()
+        )
+        dao.upsertServer(profile)
+        profile
+    }
+
     suspend fun syncServer(server: ServerProfile): Result<Int> = withContext(Dispatchers.IO) {
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing ${server.name}...")
         try {
             val count = when (server.type) {
                 ServerType.XTREAM -> syncXtreamServerInternal(server)
                 ServerType.M3U, ServerType.CUSTOM_API -> syncM3uServerInternal(server)
+                ServerType.MAC_DEVICE -> {
+                    _syncState.value = SyncState(isSyncing = false, progressMessage = "Awaiting panel activation")
+                    0
+                }
             }
             Result.success(count)
         } catch (e: Exception) {
