@@ -10,6 +10,7 @@ import com.example.AetherTvApp
 import com.example.data.model.AppPreferences
 import com.example.data.model.AppUpdateRelease
 import com.example.data.model.BufferProfile
+import com.example.data.model.CategoryEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.MediaItemEntity
 import com.example.data.model.MediaType
@@ -152,9 +153,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.searchCatalog(params.query, params.type, params.category, params.sort)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Live TV bouquet & channel state (exact server order!)
+    val liveBouquets: StateFlow<List<CategoryEntity>> = repo.observeOrderedCategories(MediaType.LIVE)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _liveSelectedBouquet = MutableStateFlow("ALL")
+    val liveSelectedBouquet: StateFlow<String> = _liveSelectedBouquet.asStateFlow()
+
+    private val _liveSearchQuery = MutableStateFlow("")
+    val liveSearchQuery: StateFlow<String> = _liveSearchQuery.asStateFlow()
+
+    private val _liveOnlyFavorites = MutableStateFlow(false)
+    val liveOnlyFavorites: StateFlow<Boolean> = _liveOnlyFavorites.asStateFlow()
+
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    val liveFilteredChannels: StateFlow<List<MediaItemEntity>> = combine(
+        _liveSelectedBouquet,
+        _liveSearchQuery.debounce(150),
+        _liveOnlyFavorites
+    ) { cat, q, onlyFav ->
+        Triple(cat, q, onlyFav)
+    }.flatMapLatest { (cat, q, onlyFav) ->
+        repo.observeLiveChannelsFiltered(cat, q, onlyFav)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun selectLiveBouquet(bouquet: String) {
+        _liveSelectedBouquet.value = bouquet
+    }
+
+    fun updateLiveSearchQuery(q: String) {
+        _liveSearchQuery.value = q
+    }
+
+    fun setLiveOnlyFavorites(onlyFav: Boolean) {
+        _liveOnlyFavorites.value = onlyFav
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val availableCategories: StateFlow<List<String>> = _searchTypeFilter
-        .flatMapLatest { repo.observeCategories(it) }
+        .flatMapLatest { type ->
+            combine(
+                repo.observeOrderedCategories(type),
+                repo.observeCategories(type)
+            ) { ordered, fallback ->
+                if (ordered.isNotEmpty()) ordered.map { it.name } else fallback
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Update Center state

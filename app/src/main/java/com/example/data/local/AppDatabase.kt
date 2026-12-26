@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import com.example.data.model.CategoryEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.MediaItemEntity
 import com.example.data.model.MediaType
@@ -30,11 +31,12 @@ class AetherTypeConverters {
 @Database(
     entities = [
         ServerProfile::class,
+        CategoryEntity::class,
         MediaItemEntity::class,
         WatchHistoryEntity::class,
         EpisodeEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(AetherTypeConverters::class)

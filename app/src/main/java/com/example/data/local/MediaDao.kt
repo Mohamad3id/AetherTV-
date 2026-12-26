@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.example.data.model.CategoryEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.MediaItemEntity
 import com.example.data.model.MediaType
@@ -13,14 +14,33 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MediaDao {
-    @Query("SELECT * FROM media_items ORDER BY addedAt DESC LIMIT :limit")
-    fun observeLatestAdditions(limit: Int = 20): Flow<List<MediaItemEntity>>
+    // Categories / Bouquets in exact server order
+    @Query("SELECT * FROM categories WHERE (:typeFilter IS NULL OR mediaType = :typeFilter) ORDER BY orderIndex ASC, name ASC")
+    fun observeOrderedCategories(typeFilter: MediaType?): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM media_items WHERE mediaType = :type ORDER BY addedAt DESC LIMIT :limit")
-    fun observeByType(type: MediaType, limit: Int = 120): Flow<List<MediaItemEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategoriesBatch(categories: List<CategoryEntity>)
 
-    @Query("SELECT * FROM media_items WHERE mediaType = :type AND (:category = 'ALL' OR category = :category) ORDER BY addedAt DESC LIMIT :limit")
-    fun observeByTypeAndCategory(type: MediaType, category: String, limit: Int = 200): Flow<List<MediaItemEntity>>
+    @Query("DELETE FROM categories WHERE serverId = :serverId")
+    suspend fun deleteCategoriesByServer(serverId: String)
+
+    // Latest additions across Movies & Series (newest first!)
+    @Query("SELECT * FROM media_items ORDER BY addedAt DESC, serverOrderIndex ASC LIMIT :limit")
+    fun observeLatestAdditions(limit: Int = 30): Flow<List<MediaItemEntity>>
+
+    // Movies & Series default to latest added first; Live TV preserves server order!
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE mediaType = :type
+        ORDER BY
+            CASE WHEN :type = 'LIVE' THEN serverOrderIndex ELSE 0 END ASC,
+            CASE WHEN :type != 'LIVE' THEN addedAt ELSE 0 END DESC,
+            serverOrderIndex ASC
+        LIMIT :limit
+        """
+    )
+    fun observeByType(type: MediaType, limit: Int = 300): Flow<List<MediaItemEntity>>
 
     @Query(
         """
@@ -29,11 +49,12 @@ interface MediaDao {
           AND (:category = 'ALL' OR category = :category)
           AND (title LIKE '%' || :query || '%' OR originalTitle LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%')
         ORDER BY
+            CASE WHEN :sortBy = 'SERVER' THEN serverOrderIndex ELSE 0 END ASC,
             CASE WHEN :sortBy = 'RATING' THEN rating ELSE 0 END DESC,
             CASE WHEN :sortBy = 'YEAR' THEN year ELSE 0 END DESC,
             CASE WHEN :sortBy = 'LATEST' THEN addedAt ELSE 0 END DESC,
-            title ASC
-        LIMIT 250
+            serverOrderIndex ASC
+        LIMIT 500
         """
     )
     fun searchCatalog(
@@ -43,10 +64,17 @@ interface MediaDao {
         sortBy: String
     ): Flow<List<MediaItemEntity>>
 
-    @Query("SELECT DISTINCT category FROM media_items WHERE (:typeFilter IS NULL OR mediaType = :typeFilter) ORDER BY category ASC")
-    fun observeCategories(typeFilter: MediaType?): Flow<List<String>>
+    @Query("SELECT * FROM media_items WHERE mediaType = 'LIVE' AND (:category = 'ALL' OR category = :category) AND (:onlyFavorites = 0 OR isFavorite = 1) AND (title LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%') ORDER BY serverOrderIndex ASC LIMIT 600")
+    fun observeLiveChannelsFiltered(
+        category: String,
+        query: String,
+        onlyFavorites: Boolean
+    ): Flow<List<MediaItemEntity>>
 
-    @Query("SELECT * FROM media_items WHERE isFavorite = 1 ORDER BY addedAt DESC")
+    @Query("SELECT category FROM media_items WHERE (:typeFilter IS NULL OR mediaType = :typeFilter) GROUP BY category ORDER BY MIN(serverOrderIndex) ASC")
+    fun observeCategoriesFallback(typeFilter: MediaType?): Flow<List<String>>
+
+    @Query("SELECT * FROM media_items WHERE isFavorite = 1 ORDER BY mediaType ASC, addedAt DESC, serverOrderIndex ASC")
     fun observeFavorites(): Flow<List<MediaItemEntity>>
 
     @Query("SELECT * FROM media_items WHERE id = :id LIMIT 1")

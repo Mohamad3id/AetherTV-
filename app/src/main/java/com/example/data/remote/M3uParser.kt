@@ -112,6 +112,7 @@ class M3uParser(
                         qualityBadge = detectQualityBadge(pendingTitle),
                         containerExt = ext,
                         isNew = total < 24,
+                        serverOrderIndex = total,
                         addedAt = now - total
                     )
                 )

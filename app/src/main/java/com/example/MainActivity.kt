@@ -60,11 +60,13 @@ import com.example.ui.MainViewModel
 import com.example.ui.screens.AccountServersScreen
 import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LiveChannelsScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.MediaDetailSheet
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.ScreensaverScreen
 import com.example.ui.screens.SettingsUpdatesScreen
+import com.example.ui.screens.VerticalMediaListScreen
 import com.example.ui.theme.AetherTvTheme
 import com.example.ui.theme.CinemaCrimson
 import com.example.ui.theme.ObsidianBg
@@ -121,6 +123,11 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
     val weatherInfo by vm.weatherInfo.collectAsStateWithLifecycle()
     val macChecking by vm.macChecking.collectAsStateWithLifecycle()
     val macStatusMessage by vm.macStatusMessage.collectAsStateWithLifecycle()
+    val liveBouquets by vm.liveBouquets.collectAsStateWithLifecycle()
+    val liveFilteredChannels by vm.liveFilteredChannels.collectAsStateWithLifecycle()
+    val liveSelectedBouquet by vm.liveSelectedBouquet.collectAsStateWithLifecycle()
+    val liveSearchQuery by vm.liveSearchQuery.collectAsStateWithLifecycle()
+    val liveOnlyFavorites by vm.liveOnlyFavorites.collectAsStateWithLifecycle()
 
     var showExitDialog by remember { mutableStateOf(false) }
 
@@ -345,39 +352,55 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                                 onRequestExit = { showExitDialog = true }
                             )
 
-                            AppDestination.FAVORITES -> CatalogScreen(
+                            AppDestination.LIVE -> LiveChannelsScreen(
+                                bouquets = liveBouquets,
+                                channels = liveFilteredChannels,
+                                selectedBouquet = liveSelectedBouquet,
+                                searchQuery = liveSearchQuery,
+                                onlyFavorites = liveOnlyFavorites,
+                                bufferProfile = prefs.bufferProfile,
+                                strings = strings,
+                                isWideScreen = isWideScreen,
+                                onSelectBouquet = { vm.selectLiveBouquet(it) },
+                                onSearchQueryChange = { vm.updateLiveSearchQuery(it) },
+                                onToggleOnlyFavorites = { vm.setLiveOnlyFavorites(it) },
+                                onToggleFavorite = { vm.toggleFavorite(it) },
+                                onOpenFullscreen = { vm.playMedia(it) }
+                            )
+
+                            AppDestination.FAVORITES -> VerticalMediaListScreen(
                                 title = strings.myList,
                                 strings = strings,
-                                items = favorites.filter {
-                                    searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
+                                items = favorites.filter { item ->
+                                    (searchType == null || item.mediaType == searchType) &&
+                                        (searchQuery.isBlank() || item.title.contains(searchQuery, ignoreCase = true))
                                 },
                                 categories = emptyList(),
                                 selectedCategory = "ALL",
                                 sortBy = sortBy,
                                 searchQuery = searchQuery,
-                                showTypeSelector = false,
-                                selectedType = null,
-                                isWideScreen = isWideScreen,
+                                showTypeSelector = true,
+                                selectedType = searchType,
                                 onSearchQueryChange = { vm.updateSearchQuery(it) },
                                 onCategorySelected = { vm.selectCategory(it) },
                                 onSortSelected = { vm.selectSort(it) },
                                 onTypeSelected = { vm.setSearchTypeFilter(it) },
                                 onItemClick = { item ->
                                     if (item.mediaType == MediaType.LIVE) vm.playMedia(item) else vm.openDetails(item)
-                                }
+                                },
+                                onPlayClick = { vm.playMedia(it) },
+                                onToggleFavorite = { vm.toggleFavorite(it) }
                             )
 
                             AppDestination.MOVIES,
                             AppDestination.SERIES,
-                            AppDestination.LIVE,
                             AppDestination.SEARCH -> {
                                 val title = when (destination) {
                                     AppDestination.MOVIES -> strings.navMovies
                                     AppDestination.SERIES -> strings.navSeries
-                                    AppDestination.LIVE -> strings.navLive
                                     else -> strings.navSearch
                                 }
-                                CatalogScreen(
+                                VerticalMediaListScreen(
                                     title = title,
                                     strings = strings,
                                     items = catalogResults,
@@ -385,16 +408,17 @@ private fun AetherTvRoot(vm: MainViewModel = viewModel()) {
                                     selectedCategory = selectedCategory,
                                     sortBy = sortBy,
                                     searchQuery = searchQuery,
-                                    showTypeSelector = true,
+                                    showTypeSelector = destination == AppDestination.SEARCH,
                                     selectedType = searchType,
-                                    isWideScreen = isWideScreen,
                                     onSearchQueryChange = { vm.updateSearchQuery(it) },
                                     onCategorySelected = { vm.selectCategory(it) },
                                     onSortSelected = { vm.selectSort(it) },
                                     onTypeSelected = { vm.setSearchTypeFilter(it) },
                                     onItemClick = { item ->
                                         if (item.mediaType == MediaType.LIVE) vm.playMedia(item) else vm.openDetails(item)
-                                    }
+                                    },
+                                    onPlayClick = { vm.playMedia(it) },
+                                    onToggleFavorite = { vm.toggleFavorite(it) }
                                 )
                             }
 

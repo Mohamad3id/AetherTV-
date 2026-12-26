@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.net.Uri
 import com.example.data.local.MediaDao
+import com.example.data.model.CategoryEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.MediaItemEntity
 import com.example.data.model.MediaType
@@ -43,7 +44,10 @@ class MediaRepository(
     val servers: Flow<List<ServerProfile>> = dao.observeServers()
 
     fun observeEpisodes(seriesId: String): Flow<List<EpisodeEntity>> = dao.observeEpisodes(seriesId)
-    fun observeCategories(type: MediaType?): Flow<List<String>> = dao.observeCategories(type)
+    fun observeOrderedCategories(type: MediaType?): Flow<List<CategoryEntity>> = dao.observeOrderedCategories(type)
+    fun observeLiveChannelsFiltered(category: String, query: String, onlyFavorites: Boolean): Flow<List<MediaItemEntity>> =
+        dao.observeLiveChannelsFiltered(category, query.trim(), onlyFavorites)
+    fun observeCategories(type: MediaType?): Flow<List<String>> = dao.observeCategoriesFallback(type)
 
     fun searchCatalog(
         query: String,
@@ -261,13 +265,28 @@ class MediaRepository(
 
     private suspend fun syncXtreamServerInternal(server: ServerProfile): Int {
         dao.deleteByServer(server.id)
+        dao.deleteCategoriesByServer(server.id)
         val now = System.currentTimeMillis()
         var inserted = 0
 
-        _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Live TV channels...")
-        val liveCats = runCatching {
+        _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Live TV bouquets & channels...")
+        val liveCatsList = runCatching {
             xtreamClient.fetchCategories(server.baseUrl, server.username, server.password, "get_live_categories")
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(emptyList())
+        if (liveCatsList.isNotEmpty()) {
+            dao.insertCategoriesBatch(
+                liveCatsList.mapIndexed { idx, cat ->
+                    CategoryEntity(
+                        id = "${server.id}_live_cat_${cat.id}",
+                        serverId = server.id,
+                        mediaType = MediaType.LIVE,
+                        name = cat.name,
+                        orderIndex = idx
+                    )
+                }
+            )
+        }
+        val liveCats = liveCatsList.associate { it.id to it.name }
         val liveItems = runCatching {
             xtreamClient.fetchStreams(
                 server.baseUrl, server.username, server.password,
@@ -275,9 +294,11 @@ class MediaRepository(
             )
         }.getOrDefault(emptyList())
 
+        var liveOrder = 0
         liveItems.chunked(400).forEach { chunk ->
             dao.insertMediaBatch(
                 chunk.map { s ->
+                    val ord = liveOrder++
                     MediaItemEntity(
                         id = "${server.id}_live_${s.id}",
                         serverId = server.id,
@@ -291,7 +312,8 @@ class MediaRepository(
                         rating = s.rating,
                         qualityBadge = "LIVE",
                         containerExt = "m3u8",
-                        addedAt = if (s.addedAtEpochSec > 0) s.addedAtEpochSec * 1000L else now - inserted
+                        serverOrderIndex = ord,
+                        addedAt = if (s.addedAtEpochSec > 0) s.addedAtEpochSec * 1000L else now - ord
                     )
                 }
             )
@@ -300,9 +322,23 @@ class MediaRepository(
         }
 
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Movies...", syncedCount = inserted)
-        val vodCats = runCatching {
+        val vodCatsList = runCatching {
             xtreamClient.fetchCategories(server.baseUrl, server.username, server.password, "get_vod_categories")
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(emptyList())
+        if (vodCatsList.isNotEmpty()) {
+            dao.insertCategoriesBatch(
+                vodCatsList.mapIndexed { idx, cat ->
+                    CategoryEntity(
+                        id = "${server.id}_vod_cat_${cat.id}",
+                        serverId = server.id,
+                        mediaType = MediaType.MOVIE,
+                        name = cat.name,
+                        orderIndex = idx
+                    )
+                }
+            )
+        }
+        val vodCats = vodCatsList.associate { it.id to it.name }
         val vodItems = runCatching {
             xtreamClient.fetchStreams(
                 server.baseUrl, server.username, server.password,
@@ -310,9 +346,11 @@ class MediaRepository(
             )
         }.getOrDefault(emptyList())
 
+        var vodOrder = 0
         vodItems.chunked(400).forEach { chunk ->
             dao.insertMediaBatch(
                 chunk.map { s ->
+                    val ord = vodOrder++
                     MediaItemEntity(
                         id = "${server.id}_vod_${s.id}",
                         serverId = server.id,
@@ -329,7 +367,8 @@ class MediaRepository(
                         qualityBadge = if (s.name.contains("4K", true)) "4K HDR" else "FHD",
                         containerExt = s.extension,
                         isNew = true,
-                        addedAt = if (s.addedAtEpochSec > 0) s.addedAtEpochSec * 1000L else now - inserted
+                        serverOrderIndex = ord,
+                        addedAt = if (s.addedAtEpochSec > 0) s.addedAtEpochSec * 1000L else (now - (vodItems.size - ord) * 1000L)
                     )
                 }
             )
@@ -338,9 +377,23 @@ class MediaRepository(
         }
 
         _syncState.value = SyncState(isSyncing = true, progressMessage = "Syncing Series...", syncedCount = inserted)
-        val seriesCats = runCatching {
+        val seriesCatsList = runCatching {
             xtreamClient.fetchCategories(server.baseUrl, server.username, server.password, "get_series_categories")
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(emptyList())
+        if (seriesCatsList.isNotEmpty()) {
+            dao.insertCategoriesBatch(
+                seriesCatsList.mapIndexed { idx, cat ->
+                    CategoryEntity(
+                        id = "${server.id}_series_cat_${cat.id}",
+                        serverId = server.id,
+                        mediaType = MediaType.SERIES,
+                        name = cat.name,
+                        orderIndex = idx
+                    )
+                }
+            )
+        }
+        val seriesCats = seriesCatsList.associate { it.id to it.name }
         val seriesItems = runCatching {
             xtreamClient.fetchStreams(
                 server.baseUrl, server.username, server.password,
@@ -348,9 +401,11 @@ class MediaRepository(
             )
         }.getOrDefault(emptyList())
 
+        var seriesOrder = 0
         seriesItems.chunked(400).forEach { chunk ->
             dao.insertMediaBatch(
                 chunk.map { s ->
+                    val ord = seriesOrder++
                     MediaItemEntity(
                         id = "${server.id}_series_${s.id}",
                         serverId = server.id,
@@ -367,7 +422,8 @@ class MediaRepository(
                         qualityBadge = "HD",
                         containerExt = s.extension,
                         isNew = true,
-                        addedAt = if (s.addedAtEpochSec > 0) s.addedAtEpochSec * 1000L else now - inserted
+                        serverOrderIndex = ord,
+                        addedAt = if (s.addedAtEpochSec > 0) s.addedAtEpochSec * 1000L else (now - (seriesItems.size - ord) * 1000L)
                     )
                 }
             )

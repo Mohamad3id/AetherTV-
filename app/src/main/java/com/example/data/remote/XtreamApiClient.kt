@@ -146,17 +146,17 @@ class XtreamApiClient(
         username: String,
         password: String,
         action: String
-    ): Map<String, String> {
+    ): List<XtreamCategory> {
         val body = executeGet(buildApiUrl(baseUrl, username, password, action))
         val arr = JSONArray(body)
-        val map = mutableMapOf<String, String>()
+        val list = ArrayList<XtreamCategory>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val id = obj.optString("category_id")
             val name = obj.optString("category_name", "General")
-            if (id.isNotBlank()) map[id] = name
+            if (id.isNotBlank()) list.add(XtreamCategory(id, name))
         }
-        return map
+        return list
     }
 
     suspend fun fetchStreams(

@@ -46,12 +46,28 @@ data class ServerProfile(
 )
 
 @Entity(
+    tableName = "categories",
+    indices = [
+        Index(value = ["serverId", "mediaType"]),
+        Index(value = ["orderIndex"])
+    ]
+)
+data class CategoryEntity(
+    @PrimaryKey val id: String,
+    val serverId: String,
+    val mediaType: MediaType,
+    val name: String,
+    val orderIndex: Int = 0
+)
+
+@Entity(
     tableName = "media_items",
     indices = [
         Index(value = ["serverId", "mediaType"]),
         Index(value = ["category"]),
         Index(value = ["title"]),
         Index(value = ["addedAt"]),
+        Index(value = ["serverOrderIndex"]),
         Index(value = ["isFavorite"])
     ]
 )
@@ -80,6 +96,7 @@ data class MediaItemEntity(
     val isNew: Boolean = false,
     val epgNow: String = "",
     val epgNext: String = "",
+    val serverOrderIndex: Int = 0,
     val addedAt: Long = System.currentTimeMillis()
 )
 
